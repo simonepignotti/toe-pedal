@@ -1,0 +1,26 @@
+/*
+ * XIAO nRF54LM20A rev 1.0 as a toe pedal: on-board IMU (i2c30) and LEDs as plain GPIOs, console on uart20.
+ * Everything else that could use those pins or peripherals is disabled.
+ */
+
+/* The PWM owns the LED pins when enabled; the LEDs are driven as GPIOs here. */
+&pwm20 {
+	status = "disabled";
+};
+
+&pdm20 {
+	status = "disabled";
+};
+
+/* spi23 shares a peripheral instance with uart20. */
+&spi23 {
+	status = "disabled";
+};
+
+&uart21 {
+	status = "disabled";
+};
+
+&i2c22 {
+	status = "disabled";
+};
