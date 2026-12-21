@@ -4,7 +4,8 @@
  *
  * LEDs: red blinking = calibration, heel down; green blinking = calibration, toes up;
  * short red blink every second = not calibrated; red on = frozen; red slow blink = waiting for pickup;
- * short blue blink every 2 s = no host listening.
+ * short blue blink every 2 s = no host listening. On top of those: long yellow blink every 5 s = battery
+ * below 20%, two quick yellow blinks every 5 s = below 10%.
  */
 #include <errno.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include <zephyr/sys/printk.h>
 
 #include "app.h"
+#include "battery.h"
 #include "ble_midi.h"
 #include "imu.h"
 #include "remote.h"
@@ -97,6 +99,14 @@ static void leds_update(uint32_t now)
 			r = (now / 250) % 2;
 		}
 		b = !host_listening && now % 2000 < 40;
+
+		struct battery_status battery;
+
+		battery_get(&battery);
+		if (battery_led_on(&battery.gauge, now)) {
+			r = g = true; /* yellow */
+			b = false;
+		}
 	}
 
 	int state = r | g << 1 | b << 2;
@@ -271,6 +281,7 @@ int main(void)
 	if (ble_midi_init(&remote_handlers)) {
 		return 0;
 	}
+	battery_start();
 	cfg_get(&cur);
 	(void)cfg_take_changed();
 	pedal_core_init(&core, &cur);

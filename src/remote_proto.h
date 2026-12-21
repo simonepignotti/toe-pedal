@@ -5,10 +5,10 @@
  * values are 14-bit, high 7 bits first.
  *
  * Host to pedal:
- *   01                 get: the pedal answers with INFO and every PARAM
+ *   01                 get: the pedal answers with INFO, every PARAM and BATTERY
  *   02 id value(2)     set a parameter; the pedal answers with its PARAM, unchanged if out of range
  *   03                 start calibration
- *   04                 watch: send STATUS 20 times a second, and changed PARAMs, for 3 s. Repeat to go on.
+ *   04                 watch: send STATUS 20 times a second, and PARAM and BATTERY changes, for 3 s. Repeat to go on.
  *   05                 freeze or unfreeze
  *   06                 reset the settings, keeping the calibration
  *
@@ -19,6 +19,7 @@
  *      flags: STATUS_* bits; result: enum cal_result of the last calibration since power-on;
  *      live, out: the value for the foot now, and the one sent; angle: 0.1 degrees from rest + 8192;
  *      travel: 0.1 degrees; swivel: the fastest since the last STATUS, deg/s
+ *   43 state percent mv(2)   BATTERY: state is enum battery_state, 0 when there is no reading
  *
  * Every pedal message fits the smallest Bluetooth packet, so none needs splitting.
  */
@@ -29,6 +30,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "battery_gauge.h"
 #include "params.h"
 
 #define REMOTE_PROTO_VERSION 1
@@ -80,5 +82,6 @@ bool remote_decode(const uint8_t *data, size_t len, struct remote_cmd *out);
 size_t remote_encode_info(uint8_t *buf);
 size_t remote_encode_param(uint8_t *buf, const struct pedal_cfg *cfg, enum pedal_param id);
 size_t remote_encode_status(uint8_t *buf, const struct remote_status *st);
+size_t remote_encode_battery(uint8_t *buf, const struct battery_gauge *g);
 
 #endif

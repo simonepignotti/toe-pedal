@@ -5,6 +5,8 @@ project(toe_pedal)
 target_sources(app PRIVATE
 	src/main.c
 	src/imu.c
+	src/battery.c
+	src/battery_gauge.c
 	src/ble_midi.c
 	src/midi_rx.c
 	src/params.c

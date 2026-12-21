@@ -193,6 +193,12 @@ static void test_encode(void)
 	CHECK(len == sizeof(want_param) && memcmp(buf, want_param, len) == 0, "param bytes");
 	len = remote_encode_status(buf, &st);
 	CHECK(len == sizeof(want_status) && memcmp(buf, want_status, len) == 0, "status bytes");
+
+	const struct battery_gauge battery = {.state = BATTERY_CHARGING, .mv = 3951.4f, .percent = 70};
+	const uint8_t want_battery[] = {0x7d, 'T', 'P', 0x43, BATTERY_CHARGING, 70, 3951 >> 7, 3951 & 0x7f};
+
+	len = remote_encode_battery(buf, &battery);
+	CHECK(len == sizeof(want_battery) && memcmp(buf, want_battery, len) == 0, "battery bytes");
 }
 
 int main(void)

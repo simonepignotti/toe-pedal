@@ -6,6 +6,7 @@
 #include <zephyr/shell/shell.h>
 
 #include "app.h"
+#include "battery.h"
 #include "ble_midi.h"
 #include "params.h"
 
@@ -33,6 +34,28 @@ static bool parse_on_off(const struct shell *sh, const char *arg, bool *out)
 		return false;
 	}
 	return true;
+}
+
+static void print_battery(const struct shell *sh)
+{
+	static const char *const states[] = {
+		[BATTERY_DISCHARGING] = "on battery",
+		[BATTERY_CHARGING] = "charging",
+		[BATTERY_FULL] = "full, on USB power",
+		[BATTERY_NOT_CHARGING] = "on USB power, not charging",
+	};
+	struct battery_status b;
+
+	battery_get(&b);
+	if (b.gauge.state == BATTERY_UNKNOWN) {
+		shell_print(sh, "battery: no reading");
+		return;
+	}
+	shell_print(sh, "battery: %u%%, %.2f V, %s", b.gauge.percent, (double)b.gauge.mv / 1000.0,
+		    states[b.gauge.state]);
+	if (b.charger_error) {
+		shell_print(sh, "charger error: 0x%02x", b.charger_error);
+	}
 }
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
@@ -76,6 +99,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	} else {
 		shell_print(sh, "Bluetooth: advertising, not connected");
 	}
+	print_battery(sh);
 	shell_print(sh, "IMU: %u samples, %u interrupts", st.samples, st.irqs);
 	return 0;
 }
@@ -218,7 +242,7 @@ static int cmd_forget(const struct shell *sh, size_t argc, char **argv)
 
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	pedal_cmds,
-	SHELL_CMD_ARG(status, NULL, "Show calibration, value, settings and connection.", cmd_status,
+	SHELL_CMD_ARG(status, NULL, "Show calibration, value, settings, connection and battery.", cmd_status,
 		      1, 0),
 	SHELL_CMD_ARG(stream, NULL, "on|off: print angle and value 20 times a second.", cmd_stream, 2,
 		      0),

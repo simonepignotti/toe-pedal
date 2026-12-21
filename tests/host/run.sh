@@ -12,3 +12,6 @@ cc $cflags -o "$out" test_core.c $src/tilt.c $src/pedal_core.c -lm
 echo "remote:"
 cc $cflags -o "$out" test_remote.c $src/midi_rx.c $src/params.c $src/remote_proto.c $src/tilt.c $src/pedal_core.c -lm
 "$out"
+echo "battery:"
+cc $cflags -o "$out" test_battery.c $src/battery_gauge.c -lm
+"$out"

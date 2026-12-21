@@ -45,7 +45,10 @@ button:disabled { opacity: .45; cursor: default; }
 .held #state, .held #value { color: var(--hold); }
 .bar { position: relative; height: 16px; border-radius: 8px; background: var(--line); margin: 8px 0; }
 .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: var(--accent); width: 0; }
-.held .bar i { background: var(--hold); }
+.held .bar i, .low .bar i { background: var(--hold); }
+.level { display: flex; align-items: baseline; gap: 12px; }
+#charge { font-size: 24px; font-variant-numeric: tabular-nums; }
+.low #charge { color: var(--hold); }
 .bar b { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
 .note { color: var(--muted); font-size: 13px; margin: 0; }
 .actions { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
@@ -99,6 +102,13 @@ fieldset:disabled { opacity: .5; }
       <p id="cal" role="status" hidden></p>
     </section>
 
+    <section id="battery">
+      <h2>Battery</h2>
+      <div class="level"><strong id="charge">–</strong><span id="power">No reading yet</span></div>
+      <div class="bar"><i></i></div>
+      <p class="note" id="volts"></p>
+    </section>
+
     <section>
       <h2>MIDI</h2>
       <div data-param="1"></div>
@@ -148,9 +158,11 @@ fieldset:disabled { opacity: .5; }
 const PROTOCOL = 1;
 const PREFIX = [0x7d, 0x54, 0x50];
 const GET = 1, SET = 2, CALIBRATE = 3, WATCH = 4, FREEZE = 5, DEFAULTS = 6;
-const INFO = 0x40, PARAM = 0x41, STATUS = 0x42;
+const INFO = 0x40, PARAM = 0x41, STATUS = 0x42, BATTERY = 0x43;
 const READY = 1, CALIBRATING = 2, CAL_UP = 4, FROZEN = 8, PICKING_UP = 16;
 const CAL_OK = 1;
+const POWER = ["No reading from the pedal", "On battery", "Charging", "Full, on USB power", "On USB power, but not charging"];
+const LOW_BATTERY = 20; // %, where the pedal's yellow LED starts
 const SWIVEL_SCALE = 1000; // deg/s at the right end of the swivel bar
 
 const CC_NAMES = { 1: "Mod wheel", 2: "Breath", 4: "Foot", 7: "Volume", 10: "Pan", 11: "Expression",
@@ -223,6 +235,8 @@ function onMessage(event) {
       flags: body[0], result: body[1], live: body[2], out: body[3],
       angle: (get14(body, 4) - 8192) / 10, travel: get14(body, 6) / 10, swivel: get14(body, 8),
     });
+  } else if (d[4] === BATTERY) {
+    showBattery(body[0], body[1], get14(body, 2) / 1000);
   }
 }
 
@@ -356,6 +370,17 @@ function showCalibration(s) {
 
 function say(el, text) { // only on change, so screen readers don't repeat it
   if (el.textContent !== text) el.textContent = text;
+}
+
+/* ---- Battery ---- */
+
+function showBattery(state, percent, volts) {
+  const known = state > 0;
+  $("battery").classList.toggle("low", (state === 1 || state === 4) && percent < LOW_BATTERY);
+  $("charge").textContent = known ? `${percent}%` : "–";
+  $("power").textContent = POWER[state] ?? POWER[0];
+  document.querySelector("#battery .bar i").style.width = known ? `${percent}%` : 0;
+  $("volts").textContent = known ? `Estimated from ${volts.toFixed(2)} V.${state === 2 ? " Reads a little high while charging." : ""}` : "";
 }
 
 /* ---- Connection ---- */

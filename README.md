@@ -31,7 +31,8 @@ the axis. It's stored, so it survives power-off.
 
 **LEDs:** red blinking = calibration, rest; green blinking = calibration, toes up; short red blink every second =
 not calibrated; red on = frozen; red slow blink = waiting for pickup; short blue blink every 2 s = no computer
-listening.
+listening. On top of those, for the battery: one long yellow blink every 5 s = below 20%; two quick yellow blinks every
+5 s = below 10%. No battery warning while charging or calibrating.
 
 ## Connecting to the Mac and Ableton
 
@@ -66,13 +67,24 @@ connection at a time.
 
 The messages behind the page are described in `src/remote_proto.h`.
 
+## Battery
+
+The percentage comes from the battery voltage and a typical LiPo discharge curve, so it's an estimate, roughest in the
+flat middle of the curve. It shows:
+
+- on the settings page and in `pedal status`, with the voltage and whether it's charging;
+- through the standard Bluetooth Battery Service (percentage only), for the computer's own battery indicator.
+
+While charging it reads a little high, and stays at 99% until the charger reports that it's done. With USB power and no
+battery attached it may read as charging or full, because the power chip can't tell that the battery is missing.
+
 ## Serial console
 
 115200 baud on the board's USB port. Type `pedal` for the commands. Every change is saved.
 
 | Command | What it does |
 |---|---|
-| `pedal status` | Calibration, foot angle, value, settings, Bluetooth link and interval |
+| `pedal status` | Calibration, foot angle, value, settings, Bluetooth link and interval, battery |
 | `pedal stream on` / `off` | Print angle, swivel rate and value with a bar, 20 times a second |
 | `pedal cal` | Calibrate, same as the button |
 | `pedal freeze` | Freeze or unfreeze, same as the swivel |
@@ -101,12 +113,14 @@ The messages behind the page are described in `src/remote_proto.h`.
 - `src/midi_rx.c`: parses MIDI from the host, including messages split over packets.
 - `src/remote_proto.c`, `src/remote.c`: the SysEx messages for the settings page, and the channel 16 notes. Controller
   values always go out before these.
+- `src/battery.c`: reads the nPM1300 power chip every 2 s at low priority. `src/battery_gauge.c`: voltage to percentage,
+  smoothing, and the low-battery LED pattern.
 - `src/params.c`: the settings and their ranges, shared by the console and the settings page.
 - `src/shell.c`, `src/config.c`: console commands and stored settings.
 
-`tilt.c`, `pedal_core.c`, `midi_rx.c`, `params.c` and `remote_proto.c` have no Zephyr dependencies.
+`tilt.c`, `pedal_core.c`, `midi_rx.c`, `params.c`, `remote_proto.c` and `battery_gauge.c` have no Zephyr dependencies.
 `tests/host/run.sh` tests them on the Mac: the pedal logic against a simulated foot with the board at several mounting
-angles, and the parser with split, malformed and random packets.
+angles, the parser with split, malformed and random packets, and the battery gauge.
 
 ## Build and flash
 

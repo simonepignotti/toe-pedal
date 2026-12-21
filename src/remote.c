@@ -7,6 +7,7 @@
 #include <zephyr/sys/atomic.h>
 
 #include "app.h"
+#include "battery.h"
 #include "ble_midi.h"
 #include "params.h"
 #include "remote_proto.h"
@@ -19,9 +20,10 @@ LOG_MODULE_REGISTER(remote, LOG_LEVEL_INF);
 #define WATCH_MS 3000
 #define STATUS_PERIOD_MS 50
 
-/* Messages waiting to go out: one bit per parameter, then INFO. */
+/* Messages waiting to go out: one bit per parameter, then INFO and BATTERY. */
 #define SEND_ALL_PARAMS BIT_MASK(PARAM_COUNT)
 #define SEND_INFO BIT(PARAM_COUNT)
+#define SEND_BATTERY BIT(PARAM_COUNT + 1)
 
 static atomic_t to_send;
 static atomic_t watching;
@@ -49,7 +51,7 @@ static void on_sysex(const uint8_t *data, size_t len)
 
 	switch (cmd.type) {
 	case REMOTE_GET:
-		atomic_or(&to_send, SEND_INFO | SEND_ALL_PARAMS);
+		atomic_or(&to_send, SEND_INFO | SEND_ALL_PARAMS | SEND_BATTERY);
 		break;
 	case REMOTE_SET:
 		param_set(cfg_lock(), cmd.param, cmd.value);
@@ -79,10 +81,12 @@ const struct midi_rx_handlers remote_handlers = {
 	.sysex = on_sysex,
 };
 
-/* Queues parameters that changed since the last call, so changes from the shell reach the host too. */
+/* Queues what changed since the last call, so changes from the shell reach the host too. */
 static void queue_changes(const struct pedal_cfg *cfg)
 {
 	static uint16_t last[PARAM_COUNT];
+	static struct battery_gauge last_battery;
+	struct battery_status battery;
 
 	for (int id = 0; id < PARAM_COUNT; id++) {
 		uint16_t value = param_get(cfg, id);
@@ -92,9 +96,15 @@ static void queue_changes(const struct pedal_cfg *cfg)
 			atomic_or(&to_send, BIT(id));
 		}
 	}
+
+	battery_get(&battery);
+	if (battery.gauge.state != last_battery.state || battery.gauge.percent != last_battery.percent) {
+		last_battery = battery.gauge;
+		atomic_or(&to_send, SEND_BATTERY);
+	}
 }
 
-/* Sends one waiting INFO or PARAM. Returns false when there was none. */
+/* Sends one waiting INFO, PARAM or BATTERY. Returns false when there was none. */
 static bool send_waiting(const struct pedal_cfg *cfg)
 {
 	uint8_t buf[REMOTE_MSG_MAX];
@@ -108,6 +118,12 @@ static bool send_waiting(const struct pedal_cfg *cfg)
 	if (waiting & SEND_INFO) {
 		bit = SEND_INFO;
 		len = remote_encode_info(buf);
+	} else if (waiting & SEND_BATTERY) {
+		struct battery_status battery;
+
+		battery_get(&battery);
+		bit = SEND_BATTERY;
+		len = remote_encode_battery(buf, &battery.gauge);
 	} else {
 		int id = find_lsb_set(waiting) - 1;
 

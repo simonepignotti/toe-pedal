@@ -6,6 +6,7 @@
 #define MSG_INFO 0x40
 #define MSG_PARAM 0x41
 #define MSG_STATUS 0x42
+#define MSG_BATTERY 0x43
 #define VALUE_MAX 0x3fff
 #define ANGLE_OFFSET 8192
 
@@ -91,5 +92,15 @@ size_t remote_encode_status(uint8_t *buf, const struct remote_status *st)
 	p = put14(p, st->angle_deg * 10.0f + ANGLE_OFFSET);
 	p = put14(p, st->travel_deg * 10.0f);
 	p = put14(p, fabsf(st->swivel_dps));
+	return p - buf;
+}
+
+size_t remote_encode_battery(uint8_t *buf, const struct battery_gauge *g)
+{
+	uint8_t *p = start(buf, MSG_BATTERY);
+
+	*p++ = g->state;
+	*p++ = put7(g->percent);
+	p = put14(p, g->mv);
 	return p - buf;
 }
