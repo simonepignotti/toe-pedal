@@ -19,6 +19,7 @@
 #include "app.h"
 #include "ble_midi.h"
 #include "imu.h"
+#include "remote.h"
 
 LOG_MODULE_REGISTER(pedal, LOG_LEVEL_INF);
 
@@ -38,6 +39,7 @@ static struct pedal_cfg cur;
 static struct pedal_core core;
 static struct cal_capture cap;
 static bool calibrating;
+static enum cal_result last_cal;
 static bool host_listening;
 
 static atomic_t cal_request;
@@ -147,11 +149,13 @@ static void calibration_step(struct vec3 accel, struct vec3 gyro, uint32_t now)
 		c->cal_valid = true;
 		cfg_unlock();
 		calibrating = false;
+		last_cal = CAL_RESULT_OK;
 		printk("Calibrated: %.1f degrees of travel.\n",
 		       (double)(tilt_angle_between(result.rest, result.up) * TILT_RAD2DEG));
 		flash(now, false, true, false);
 	} else if (phase == CAL_FAILED) {
 		calibrating = false;
+		last_cal = CAL_RESULT_FAILED;
 		printk("Calibration failed: no still toes-up position at least %d degrees above rest "
 		       "within %d s. The previous calibration is kept.\n",
 		       (int)CAL_MIN_UP_DEG, CAL_TIMEOUT_MS / 1000);
@@ -215,6 +219,8 @@ static void update_status(uint32_t samples)
 	status = (struct app_status){
 		.ready = core.ready,
 		.calibrating = calibrating,
+		.cal_up = calibrating && cap.phase == CAL_UP,
+		.cal_result = last_cal,
 		.frozen = core.frozen,
 		.picking_up = core.picking_up,
 		.angle_deg = core.tilt.angle * TILT_RAD2DEG,
@@ -262,7 +268,7 @@ int app_send_test(uint8_t value)
 int main(void)
 {
 	leds_init();
-	if (ble_midi_init()) {
+	if (ble_midi_init(&remote_handlers)) {
 		return 0;
 	}
 	cfg_get(&cur);
@@ -312,6 +318,7 @@ int main(void)
 
 		if (calibrating) {
 			calibration_step(accel, gyro, now);
+			apply_config_changes(); /* so the status never pairs "done" with the old travel */
 		} else {
 			uint32_t events = 0;
 
@@ -348,6 +355,7 @@ int main(void)
 		}
 
 		update_status(samples);
+		remote_poll(&cur, now, pending < 0);
 		leds_update(now);
 		button_poll(now);
 

@@ -8,6 +8,7 @@
 #include "ble_midi.h"
 
 #include <errno.h>
+#include <string.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -32,6 +33,8 @@ static bool subscribed;
 static atomic_t in_flight;
 static atomic_t sent_count;
 static atomic_t busy_count;
+static struct midi_rx rx;
+static const struct midi_rx_handlers *rx_handlers;
 
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
@@ -49,10 +52,13 @@ static ssize_t midi_read(struct bt_conn *conn, const struct bt_gatt_attr *attr, 
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, NULL, 0);
 }
 
-/* MIDI from the host is ignored. */
 static ssize_t midi_write(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf,
 			  uint16_t len, uint16_t offset, uint8_t flags)
 {
+	if (offset != 0) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+	}
+	midi_rx_packet(&rx, rx_handlers, buf, len);
 	return len;
 }
 
@@ -93,6 +99,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	}
 	current_conn = bt_conn_ref(conn);
 	atomic_set(&in_flight, 0);
+	midi_rx_reset(&rx);
 	if (bt_conn_get_info(conn, &info) == 0) {
 		LOG_INF("connected, interval %u us", info.le.interval_us);
 	}
@@ -141,6 +148,27 @@ static void notify_done(struct bt_conn *conn, void *user_data)
 	atomic_dec(&in_flight);
 }
 
+static int notify(const uint8_t *packet, size_t len)
+{
+	struct bt_gatt_notify_params params = {
+		.attr = &midi_svc.attrs[1],
+		.data = packet,
+		.len = len,
+		.func = notify_done,
+	};
+
+	atomic_inc(&in_flight);
+
+	/* No connection given: Zephyr sends to the subscribed host, so this never holds a stale pointer. */
+	int err = bt_gatt_notify_cb(NULL, &params);
+
+	if (err) {
+		atomic_dec(&in_flight);
+		return err == -ENOMEM ? -EBUSY : err;
+	}
+	return 0;
+}
+
 int ble_midi_send_cc(uint8_t channel, uint8_t cc, uint8_t value)
 {
 	if (!subscribed) {
@@ -159,24 +187,38 @@ int ble_midi_send_cc(uint8_t channel, uint8_t cc, uint8_t value)
 		cc & 0x7f,
 		value & 0x7f,
 	};
-	struct bt_gatt_notify_params params = {
-		.attr = &midi_svc.attrs[1],
-		.data = packet,
-		.len = sizeof(packet),
-		.func = notify_done,
-	};
+	int err = notify(packet, sizeof(packet));
 
-	atomic_inc(&in_flight);
-
-	/* No connection given: Zephyr sends to the subscribed host, so this never holds a stale pointer. */
-	int err = bt_gatt_notify_cb(NULL, &params);
-
-	if (err) {
-		atomic_dec(&in_flight);
-		return err == -ENOMEM ? -EBUSY : err;
+	if (err == 0) {
+		atomic_inc(&sent_count);
 	}
-	atomic_inc(&sent_count);
-	return 0;
+	return err;
+}
+
+int ble_midi_send_sysex(const uint8_t *data, size_t len)
+{
+	if (!subscribed) {
+		return -ENOTCONN;
+	}
+	if (len > BLE_MIDI_SYSEX_MAX) {
+		return -EMSGSIZE;
+	}
+	if (atomic_get(&in_flight) > 0) {
+		return -EBUSY;
+	}
+
+	uint16_t ts = k_uptime_get_32() & 0x1fff;
+	uint8_t packet[BLE_MIDI_SYSEX_MAX + 5];
+	size_t n = 0;
+
+	packet[n++] = 0x80 | (ts >> 7);
+	packet[n++] = 0x80 | (ts & 0x7f);
+	packet[n++] = 0xf0;
+	memcpy(&packet[n], data, len);
+	n += len;
+	packet[n++] = 0x80 | (ts & 0x7f);
+	packet[n++] = 0xf7;
+	return notify(packet, n);
 }
 
 void ble_midi_get_status(struct ble_midi_status *out)
@@ -205,8 +247,10 @@ void ble_midi_forget_hosts(void)
 	LOG_INF("all bonds removed");
 }
 
-int ble_midi_init(void)
+int ble_midi_init(const struct midi_rx_handlers *handlers)
 {
+	rx_handlers = handlers;
+
 	int err = bt_enable(NULL);
 
 	if (err) {

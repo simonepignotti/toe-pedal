@@ -45,6 +45,27 @@ listening.
 macOS doesn't always reconnect Bluetooth MIDI devices by itself after sleep or reboot, so check Audio MIDI Setup as
 part of soundcheck.
 
+## Control from the Mac
+
+**From Ableton, or anything that sends MIDI:** the pedal listens for notes on **channel 16**.
+
+| Note | Ableton's name | What it does |
+|---|---|---|
+| 0 | C-2 | Start calibration |
+| 1 | C#-2 | Freeze or unfreeze |
+
+In Ableton, turn on the **Track** output for "Toe Pedal" in the MIDI settings, set a MIDI track's output to it on
+channel 16, and play the note from a clip. Everything else sent to the pedal is ignored.
+
+**Settings page:** open [tools/settings.html](tools/settings.html) in Chrome, press **Connect** and allow MIDI. It shows
+the live value, walks through calibration, and changes every setting while you play. Settings are saved a second after
+the last change. Safari can't run it because it has no Web MIDI. The page only asks for live data while it's on screen.
+
+The pedal doesn't ask for pairing, so whichever computer is connected can change its settings. It accepts one
+connection at a time.
+
+The messages behind the page are described in `src/remote_proto.h`.
+
 ## Serial console
 
 115200 baud on the board's USB port. Type `pedal` for the commands. Every change is saved.
@@ -77,10 +98,15 @@ part of soundcheck.
   swivel gesture, freeze with lookback, pickup, and the calibration capture.
 - `src/ble_midi.c`: the standard BLE-MIDI service. Asks for an 11.25-15 ms connection interval. At most two messages
   queue; when the link is busy the newest value replaces older unsent ones, so delay doesn't build up.
+- `src/midi_rx.c`: parses MIDI from the host, including messages split over packets.
+- `src/remote_proto.c`, `src/remote.c`: the SysEx messages for the settings page, and the channel 16 notes. Controller
+  values always go out before these.
+- `src/params.c`: the settings and their ranges, shared by the console and the settings page.
 - `src/shell.c`, `src/config.c`: console commands and stored settings.
 
-`tilt.c` and `pedal_core.c` have no Zephyr dependencies. `tests/host/run.sh` tests them on the Mac against a
-simulated foot with the board at several mounting angles.
+`tilt.c`, `pedal_core.c`, `midi_rx.c`, `params.c` and `remote_proto.c` have no Zephyr dependencies.
+`tests/host/run.sh` tests them on the Mac: the pedal logic against a simulated foot with the board at several mounting
+angles, and the parser with split, malformed and random packets.
 
 ## Build and flash
 

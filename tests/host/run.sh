@@ -1,7 +1,14 @@
 #!/bin/sh
-# Builds and runs the host tests for the tilt and pedal logic.
+# Builds and runs the host tests for the Zephyr-free code.
 set -e
 cd "$(dirname "$0")"
 out="${TMPDIR:-/tmp}/toe_pedal_test"
-cc -std=c11 -O1 -Wall -Wextra -Werror -I../../src -o "$out" test_core.c ../../src/tilt.c ../../src/pedal_core.c -lm
+src=../../src
+cflags="-std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I$src"
+
+echo "core:"
+cc $cflags -o "$out" test_core.c $src/tilt.c $src/pedal_core.c -lm
+"$out"
+echo "remote:"
+cc $cflags -o "$out" test_remote.c $src/midi_rx.c $src/params.c $src/remote_proto.c $src/tilt.c $src/pedal_core.c -lm
 "$out"

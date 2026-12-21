@@ -7,6 +7,7 @@
 
 #include "app.h"
 #include "ble_midi.h"
+#include "params.h"
 
 static bool parse_long(const struct shell *sh, const char *arg, long lo, long hi, long *out)
 {
@@ -120,98 +121,90 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 	return err;
 }
 
-/* Sets one numeric field and saves. */
-#define SET_FIELD(field, lo, hi, adjust)                                                           \
-	static int cmd_##field(const struct shell *sh, size_t argc, char **argv)                   \
+static bool parse_param(const struct shell *sh, const char *arg, enum pedal_param id, long *out)
+{
+	return parse_long(sh, arg, param_ranges[id].min, param_ranges[id].max, out);
+}
+
+/* Sets one parameter and saves. */
+static int set_param(const struct shell *sh, const char *arg, enum pedal_param id)
+{
+	long v;
+
+	if (!parse_param(sh, arg, id, &v)) {
+		return -EINVAL;
+	}
+	param_set(cfg_lock(), id, v);
+	cfg_unlock();
+	return 0;
+}
+
+#define SET_PARAM(name, id)                                                                        \
+	static int cmd_##name(const struct shell *sh, size_t argc, char **argv)                    \
 	{                                                                                          \
-		long v;                                                                            \
-		if (!parse_long(sh, argv[1], lo, hi, &v)) {                                        \
-			return -EINVAL;                                                            \
-		}                                                                                  \
-		struct pedal_cfg *c = cfg_lock();                                                  \
-		c->field = v + (adjust);                                                           \
-		cfg_unlock();                                                                      \
-		return 0;                                                                          \
+		return set_param(sh, argv[1], id);                                                 \
 	}
 
-SET_FIELD(channel, 1, 16, -1)
-SET_FIELD(cc, 0, 119, 0)
-SET_FIELD(curve_x100, 25, 400, 0)
-SET_FIELD(smooth_ms, 0, 200, 0)
-SET_FIELD(fusion_ms, 50, 2000, 0)
-SET_FIELD(lookback_ms, 0, 300, 0)
+SET_PARAM(channel, PARAM_CHANNEL)
+SET_PARAM(cc, PARAM_CC)
+SET_PARAM(curve, PARAM_CURVE)
+SET_PARAM(smooth, PARAM_SMOOTH)
+SET_PARAM(fusion, PARAM_FUSION)
+SET_PARAM(lookback, PARAM_LOOKBACK)
 
 static int cmd_dead(const struct shell *sh, size_t argc, char **argv)
 {
 	long lo, hi;
 
-	if (!parse_long(sh, argv[1], 0, 30, &lo) || !parse_long(sh, argv[2], 0, 30, &hi)) {
+	if (!parse_param(sh, argv[1], PARAM_DEAD_LO, &lo) ||
+	    !parse_param(sh, argv[2], PARAM_DEAD_HI, &hi)) {
 		return -EINVAL;
 	}
 
 	struct pedal_cfg *c = cfg_lock();
 
-	c->dead_lo_pct = lo;
-	c->dead_hi_pct = hi;
+	param_set(c, PARAM_DEAD_LO, lo);
+	param_set(c, PARAM_DEAD_HI, hi);
+	cfg_unlock();
+	return 0;
+}
+
+/* "on", "off", or a number, which also turns the feature on. */
+static int set_switch_or_value(const struct shell *sh, const char *arg, enum pedal_param on_id,
+			       enum pedal_param value_id)
+{
+	bool on = true;
+	long v = -1;
+
+	if (strcmp(arg, "on") == 0 || strcmp(arg, "off") == 0) {
+		parse_on_off(sh, arg, &on);
+	} else if (!parse_param(sh, arg, value_id, &v)) {
+		return -EINVAL;
+	}
+
+	struct pedal_cfg *c = cfg_lock();
+
+	param_set(c, on_id, on);
+	if (v >= 0) {
+		param_set(c, value_id, v);
+	}
 	cfg_unlock();
 	return 0;
 }
 
 static int cmd_swivel(const struct shell *sh, size_t argc, char **argv)
 {
-	bool on = true;
-	long dps = 0;
-
-	if (strcmp(argv[1], "on") != 0 && strcmp(argv[1], "off") != 0) {
-		if (!parse_long(sh, argv[1], 100, 1000, &dps)) {
-			return -EINVAL;
-		}
-	} else {
-		parse_on_off(sh, argv[1], &on);
-	}
-
-	struct pedal_cfg *c = cfg_lock();
-
-	c->swivel_freeze = on;
-	if (dps) {
-		c->swivel_dps = dps;
-	}
-	cfg_unlock();
-	return 0;
+	return set_switch_or_value(sh, argv[1], PARAM_SWIVEL, PARAM_SWIVEL_DPS);
 }
 
 static int cmd_pickup(const struct shell *sh, size_t argc, char **argv)
 {
-	bool on = true;
-	long window = 0;
-
-	if (strcmp(argv[1], "on") != 0 && strcmp(argv[1], "off") != 0) {
-		if (!parse_long(sh, argv[1], 1, 40, &window)) {
-			return -EINVAL;
-		}
-	} else {
-		parse_on_off(sh, argv[1], &on);
-	}
-
-	struct pedal_cfg *c = cfg_lock();
-
-	c->pickup = on;
-	if (window) {
-		c->pickup_window = window;
-	}
-	cfg_unlock();
-	return 0;
+	return set_switch_or_value(sh, argv[1], PARAM_PICKUP, PARAM_PICKUP_WINDOW);
 }
 
 static int cmd_defaults(const struct shell *sh, size_t argc, char **argv)
 {
-	struct pedal_cfg *c = cfg_lock();
-	struct pedal_cfg fresh;
-
-	pedal_cfg_defaults(&fresh);
-	fresh.cal = c->cal;
-	fresh.cal_valid = c->cal_valid;
-	*c = fresh;
+	params_reset(cfg_lock());
 	cfg_unlock();
 	shell_print(sh, "settings reset, calibration kept");
 	return 0;
@@ -238,16 +231,16 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(cc, NULL, "<0-119>: controller number (11 expression, 1 mod wheel, 2 breath).",
 		      cmd_cc, 2, 0),
 	SHELL_CMD_ARG(curve, NULL, "<25-400>: response exponent x100; 100 linear, 200 finer at the bottom.",
-		      cmd_curve_x100, 2, 0),
-	SHELL_CMD_ARG(smooth, NULL, "<0-200>: output smoothing in ms.", cmd_smooth_ms, 2, 0),
+		      cmd_curve, 2, 0),
+	SHELL_CMD_ARG(smooth, NULL, "<0-200>: output smoothing in ms.", cmd_smooth, 2, 0),
 	SHELL_CMD_ARG(fusion, NULL, "<50-2000>: gyro trust time in ms before gravity corrects it.",
-		      cmd_fusion_ms, 2, 0),
+		      cmd_fusion, 2, 0),
 	SHELL_CMD_ARG(dead, NULL, "<lo> <hi>: % of travel held at 0 and at 127 (0-30 each).", cmd_dead,
 		      3, 0),
 	SHELL_CMD_ARG(swivel, NULL, "on|off|<100-1000>: swivel freeze, or how fast the outward flick must be in deg/s.",
 		      cmd_swivel, 2, 0),
 	SHELL_CMD_ARG(lookback, NULL, "<0-300>: freeze the value from this many ms before the swivel.",
-		      cmd_lookback_ms, 2, 0),
+		      cmd_lookback, 2, 0),
 	SHELL_CMD_ARG(pickup, NULL,
 		      "on|off|<1-40>: after unfreezing, wait until the foot is within this many steps.",
 		      cmd_pickup, 2, 0),

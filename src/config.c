@@ -13,6 +13,8 @@ static struct pedal_cfg cfg;
 static K_MUTEX_DEFINE(cfg_mutex);
 static atomic_t changed;
 
+#define SAVE_DELAY K_SECONDS(1)
+
 static int cfg_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
 {
 	struct pedal_cfg stored;
@@ -68,14 +70,35 @@ struct pedal_cfg *cfg_lock(void)
 	return &cfg;
 }
 
-void cfg_unlock(void)
+static void save(void)
 {
 	int err = settings_save_one("pedal/cfg", &cfg, sizeof(cfg));
 
-	k_mutex_unlock(&cfg_mutex);
 	if (err) {
 		LOG_ERR("saving settings failed (%d)", err);
 	}
+}
+
+static void save_later(struct k_work *work)
+{
+	k_mutex_lock(&cfg_mutex, K_FOREVER);
+	save();
+	k_mutex_unlock(&cfg_mutex);
+}
+
+static K_WORK_DELAYABLE_DEFINE(save_work, save_later);
+
+void cfg_unlock(void)
+{
+	save();
+	k_mutex_unlock(&cfg_mutex);
+	atomic_set(&changed, 1);
+}
+
+void cfg_unlock_save_later(void)
+{
+	k_mutex_unlock(&cfg_mutex);
+	k_work_reschedule(&save_work, SAVE_DELAY);
 	atomic_set(&changed, 1);
 }
 

@@ -6,6 +6,10 @@ target_sources(app PRIVATE
 	src/main.c
 	src/imu.c
 	src/ble_midi.c
+	src/midi_rx.c
+	src/params.c
+	src/remote.c
+	src/remote_proto.c
 	src/config.c
 	src/shell.c
 	src/tilt.c

@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toe Pedal settings</title>
+<!--
+  Talks to the pedal with the SysEx messages described in src/remote_proto.h, over the Mac's own
+  Bluetooth MIDI connection. Needs a browser with Web MIDI (Chrome).
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f4f4f1, #161715);
+  --panel: light-dark(#ffffff, #20221f);
+  --ink: light-dark(#1b1d1a, #eceee9);
+  --muted: light-dark(#5f645c, #a0a69b);
+  --line: light-dark(#d9dbd4, #363933);
+  --accent: light-dark(#0b6e4f, #4fc797);
+  --hold: light-dark(#b3261e, #ff8a7a);
+  --on-accent: light-dark(#ffffff, #0d1a14);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--ink);
+  font: 15px/1.45 system-ui, sans-serif;
+}
+main { max-width: 720px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; }
+button {
+  font: inherit; font-weight: 600; min-height: 40px; padding: 8px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#link { color: var(--muted); }
+#value { font-size: 56px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 3ch; }
+.live { display: flex; align-items: center; gap: 20px; }
+.live > div { flex: 1; }
+#state { font-weight: 600; }
+.held #state, .held #value { color: var(--hold); }
+.bar { position: relative; height: 16px; border-radius: 8px; background: var(--line); margin: 8px 0; }
+.bar i { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: var(--accent); width: 0; }
+.held .bar i { background: var(--hold); }
+.bar b { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+.actions { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+#cal { margin: 16px 0 0; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--accent); font-weight: 600; }
+#cal.failed { border-color: var(--hold); }
+.row { display: grid; grid-template-columns: 1fr 180px 92px; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.row:first-of-type { border-top: 0; }
+.row .note { grid-column: 1 / -1; }
+.row output { text-align: right; font-variant-numeric: tabular-nums; }
+.row input[type=range] { width: 100%; accent-color: var(--accent); }
+.row input[type=number] { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); justify-self: end; grid-column: 3; }
+.response { display: grid; grid-template-columns: 1fr 180px; gap: 20px; align-items: start; margin-bottom: 12px; }
+.response svg { width: 100%; background: var(--bg); border-radius: 8px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
+fieldset:disabled { opacity: .5; }
+@media (max-width: 560px) {
+  .row { grid-template-columns: 1fr 84px; }
+  .row input[type=range] { grid-column: 1 / -1; grid-row: 2; }
+  .row output, .row input[type=number], .row input[type=checkbox] { grid-column: 2; grid-row: 1; }
+  .row .note { grid-row: 3; }
+  .response { grid-template-columns: 1fr; }
+  .response svg { max-width: 200px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Toe Pedal</h1>
+      <div id="link" role="status">Not connected</div>
+    </div>
+    <button id="connect" class="primary">Connect</button>
+  </header>
+
+  <fieldset id="controls" disabled>
+    <section id="live">
+      <div class="live">
+        <span id="value">–</span>
+        <div>
+          <span id="state">Waiting for the pedal</span>
+          <div class="bar"><i></i><b hidden></b></div>
+          <p class="note" id="foot">The line marks your foot; the bar is what's being sent.</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="calibrate" class="primary">Calibrate</button>
+        <button id="freeze">Freeze</button>
+      </div>
+      <p id="cal" role="status" hidden></p>
+    </section>
+
+    <section>
+      <h2>MIDI</h2>
+      <div data-param="1"></div>
+      <div data-param="0"></div>
+    </section>
+
+    <section>
+      <h2>Response</h2>
+      <div class="response">
+        <div>
+          <div data-param="2"></div>
+          <div data-param="3"></div>
+          <div data-param="4"></div>
+        </div>
+        <svg viewBox="-6 -6 112 112" role="img" aria-label="Value sent against foot position">
+          <path d="M0 0V100H100" fill="none" stroke="var(--line)"/>
+          <path id="curve" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+          <circle id="dot" r="4" fill="var(--ink)" visibility="hidden"/>
+        </svg>
+      </div>
+      <div data-param="5"></div>
+      <div data-param="6"></div>
+    </section>
+
+    <section>
+      <h2>Swivel to freeze</h2>
+      <div data-param="7"></div>
+      <div data-param="8"></div>
+      <div class="bar" style="margin-top:4px"><i id="swivel"></i><b id="threshold"></b></div>
+      <p class="note" id="swivelnote">Swivel your toes: the bar shows how fast you got, the line is the speed needed.</p>
+      <div data-param="9" style="margin-top:12px"></div>
+    </section>
+
+    <section>
+      <h2>Pickup after unfreezing</h2>
+      <div data-param="10"></div>
+      <div data-param="11"></div>
+    </section>
+
+    <div><button id="defaults">Reset settings</button></div>
+  </fieldset>
+</main>
+
+<script>
+"use strict";
+
+const PROTOCOL = 1;
+const PREFIX = [0x7d, 0x54, 0x50];
+const GET = 1, SET = 2, CALIBRATE = 3, WATCH = 4, FREEZE = 5, DEFAULTS = 6;
+const INFO = 0x40, PARAM = 0x41, STATUS = 0x42;
+const READY = 1, CALIBRATING = 2, CAL_UP = 4, FROZEN = 8, PICKING_UP = 16;
+const CAL_OK = 1;
+const SWIVEL_SCALE = 1000; // deg/s at the right end of the swivel bar
+
+const CC_NAMES = { 1: "Mod wheel", 2: "Breath", 4: "Foot", 7: "Volume", 10: "Pan", 11: "Expression",
+                   64: "Sustain", 71: "Resonance", 74: "Cutoff" };
+
+// In the order of enum pedal_param in src/params.h. The ranges come from the pedal.
+const PARAMS = [
+  { label: "Channel", kind: "number" },
+  { label: "Controller (CC)", kind: "number", note: v => CC_NAMES[v] ? `CC ${v} is usually ${CC_NAMES[v]}.` : "" },
+  { label: "Dead zone at rest", unit: "%", note: () => "How far you lift before the value leaves 0." },
+  { label: "Dead zone at the top", unit: "%", note: () => "How far from fully up you already reach 127." },
+  { label: "Curve", show: v => (v / 100).toFixed(2), step: 5, note: () => "Above 1, finer control near rest." },
+  { label: "Smoothing", unit: " ms", note: () => "Higher is steadier but slower." },
+  { label: "Gyro trust", unit: " ms", step: 10, note: () => "How long quick movement is believed before gravity corrects it." },
+  { label: "Swivel freezes the value", kind: "switch" },
+  { label: "Speed needed", unit: " °/s", step: 10 },
+  { label: "Look back", unit: " ms", step: 5, note: () => "Freeze the value from this long before the swivel began." },
+  { label: "Wait for the foot", kind: "switch", note: v => v ? "The value holds until your foot reaches it." : "The value jumps to your foot." },
+  { label: "Take over within", unit: " steps", note: () => "Larger is easier to pick up, with a bigger jump." },
+];
+const [CHANNEL, CC, DEAD_LO, DEAD_HI, CURVE, , , , SWIVEL_DPS] = PARAMS.keys();
+
+const $ = id => document.getElementById(id);
+const values = [];
+let midi, input, output;
+let lastStatus = 0, calSeen = false, watchedSince = 0;
+let swivelPeak = 0, swivelPeakAt = 0;
+
+/* ---- Sending ---- */
+
+function send(...bytes) {
+  try {
+    output?.send([0xf0, ...PREFIX, ...bytes, 0xf7]);
+  } catch (err) {
+    console.warn("send failed", err);
+  }
+}
+
+// While a slider moves, sends the newest value every 60 ms.
+const unsent = new Map();
+let sendTimer = 0;
+
+function setParam(id, value) {
+  unsent.set(id, value);
+  if (!sendTimer) flush();
+}
+
+function flush() {
+  sendTimer = 0;
+  if (!unsent.size) return;
+  for (const [id, v] of unsent) send(SET, id, v >> 7, v & 127);
+  unsent.clear();
+  sendTimer = setTimeout(flush, 60);
+}
+
+/* ---- Receiving ---- */
+
+const get14 = (d, i) => d[i] << 7 | d[i + 1];
+
+function onMessage(event) {
+  const d = event.data;
+  if (d[0] !== 0xf0 || PREFIX.some((b, i) => d[i + 1] !== b)) return;
+  const body = d.slice(5, -1);
+  if (d[4] === INFO) {
+    if (body[0] !== PROTOCOL) setLink("The pedal's firmware and this page are different versions");
+  } else if (d[4] === PARAM && body[0] < PARAMS.length) {
+    showParam(body[0], get14(body, 1), get14(body, 3), get14(body, 5));
+  } else if (d[4] === STATUS) {
+    showStatus({
+      flags: body[0], result: body[1], live: body[2], out: body[3],
+      angle: (get14(body, 4) - 8192) / 10, travel: get14(body, 6) / 10, swivel: get14(body, 8),
+    });
+  }
+}
+
+/* ---- Settings ---- */
+
+function buildParam(row) {
+  const id = Number(row.dataset.param);
+  const p = PARAMS[id];
+  const type = { number: "number", switch: "checkbox" }[p.kind] || "range";
+  row.className = "row";
+  row.innerHTML = `<label for="p${id}">${p.label}</label><input id="p${id}" type="${type}">` +
+    (type === "range" ? `<output for="p${id}"></output>` : "") + `<p class="note"></p>`;
+  if (type === "number") row.style.gridTemplateColumns = "1fr 92px";
+  p.input = row.querySelector("input");
+  p.output = row.querySelector("output");
+  p.noteEl = row.querySelector(".note");
+
+  p.input.addEventListener(type === "range" ? "input" : "change", () => {
+    let v = type === "checkbox" ? Number(p.input.checked) : Math.round(Number(p.input.value));
+    if (type === "number") v = Math.min(Number(p.input.max), Math.max(Number(p.input.min), v));
+    p.touched = performance.now();
+    values[id] = v;
+    render(id);
+    setParam(id, v);
+  });
+}
+
+function showParam(id, value, min, max) {
+  const p = PARAMS[id];
+  p.input.min = min;
+  p.input.max = max;
+  if (performance.now() - (p.touched ?? -1e9) < 500) return; // still being dragged here
+  values[id] = value;
+  render(id);
+}
+
+function render(id) {
+  const p = PARAMS[id], v = values[id];
+  if (p.kind === "switch") p.input.checked = v;
+  else {
+    // A step the pedal's value isn't on would make the slider round it.
+    p.input.step = p.step && (v - p.input.min) % p.step === 0 ? p.step : 1;
+    p.input.value = v;
+  }
+  const text = p.show ? p.show(v) : `${v}${p.unit || ""}`;
+  if (p.output) p.output.textContent = text;
+  if (p.kind !== "number" && p.kind !== "switch") p.input.setAttribute("aria-valuetext", text);
+  p.noteEl.textContent = p.note ? p.note(v) : "";
+  if (id === DEAD_LO || id === DEAD_HI || id === CURVE) drawCurve();
+  if (id === SWIVEL_DPS) $("threshold").style.left = `${v / SWIVEL_SCALE * 100}%`;
+}
+
+function response(x) { // the same shaping as pedal_core_step()
+  const lo = values[DEAD_LO] / 100;
+  const span = Math.max(0.05, 1 - lo - values[DEAD_HI] / 100);
+  return Math.min(1, Math.max(0, (x - lo) / span)) ** (values[CURVE] / 100);
+}
+
+function drawCurve() {
+  if ([DEAD_LO, DEAD_HI, CURVE].some(id => values[id] === undefined)) return;
+  let d = "";
+  for (let i = 0; i <= 100; i++) d += `${i ? "L" : "M"}${i} ${(100 - 100 * response(i / 100)).toFixed(1)}`;
+  $("curve").setAttribute("d", d);
+}
+
+/* ---- Live view ---- */
+
+function showStatus(s) {
+  lastStatus = performance.now();
+  setLink("Connected");
+  $("controls").disabled = false;
+
+  const calibrating = s.flags & CALIBRATING, ready = s.flags & READY;
+  const held = s.flags & (FROZEN | PICKING_UP);
+  $("live").classList.toggle("held", !!held && !calibrating);
+  $("value").textContent = ready ? s.out : "–";
+  $("state").textContent = calibrating ? "Calibrating" : !ready ? "Not calibrated yet"
+    : s.flags & FROZEN ? "Frozen" : s.flags & PICKING_UP ? `Holding until your foot reaches ${s.out}` : "Following your foot";
+  $("freeze").textContent = s.flags & FROZEN ? "Unfreeze" : s.flags & PICKING_UP ? "Take over now" : "Freeze";
+  $("freeze").disabled = !ready || calibrating;
+  const bar = document.querySelector("#live .bar");
+  bar.firstElementChild.style.width = ready ? `${s.out / 127 * 100}%` : 0;
+  bar.lastElementChild.hidden = !ready;
+  bar.lastElementChild.style.left = `${s.live / 127 * 100}%`;
+  $("foot").textContent = ready
+    ? `Foot ${s.angle.toFixed(1)}° from rest, of ${s.travel.toFixed(1)}° calibrated. The line marks your foot; the bar is what's being sent.`
+    : "Calibrate to start sending.";
+
+  const x = Math.min(1, Math.max(0, s.angle / s.travel));
+  const dot = $("dot");
+  if (ready && values[CURVE] !== undefined) {
+    dot.setAttribute("cx", 100 * x);
+    dot.setAttribute("cy", 100 - 100 * response(x));
+    dot.setAttribute("visibility", "visible");
+  } else {
+    dot.setAttribute("visibility", "hidden");
+  }
+
+  showSwivel(s.swivel);
+  showCalibration(s);
+}
+
+function showSwivel(rate) { // keeps the fastest for 2 s so a flick can be read
+  const now = performance.now();
+  if (rate >= swivelPeak || now - swivelPeakAt > 2000) {
+    swivelPeak = rate;
+    swivelPeakAt = now;
+  }
+  $("swivel").style.width = `${Math.min(100, swivelPeak / SWIVEL_SCALE * 100)}%`;
+  $("swivelnote").textContent = swivelPeak >= 50
+    ? `Fastest just now: ${swivelPeak} °/s. The line is the speed needed.`
+    : "Swivel your toes: the bar shows how fast you got, the line is the speed needed.";
+}
+
+function showCalibration(s) {
+  const el = $("cal");
+  $("calibrate").textContent = s.flags & CALIBRATING ? "Start over" : "Calibrate";
+  if (s.flags & CALIBRATING) {
+    calSeen = true;
+    el.hidden = false;
+    el.className = "";
+    say(el, s.flags & CAL_UP ? "2 of 2: raise your toes all the way, heel down, and hold still."
+                             : "1 of 2: heel down, foot relaxed where it rests, and hold still.");
+  } else if (calSeen) {
+    calSeen = false;
+    el.className = s.result === CAL_OK ? "" : "failed";
+    say(el, s.result === CAL_OK ? `Calibrated: ${s.travel.toFixed(1)}° of travel.`
+      : "Calibration failed: your toes weren't held still at least 12° up within 30 seconds. The earlier calibration is kept.");
+  }
+}
+
+function say(el, text) { // only on change, so screen readers don't repeat it
+  if (el.textContent !== text) el.textContent = text;
+}
+
+/* ---- Connection ---- */
+
+function setLink(text) {
+  say($("link"), text);
+}
+
+function findPorts() {
+  const pick = ports => [...ports.values()].find(p => p.state === "connected" && /toe pedal/i.test(`${p.manufacturer} ${p.name}`));
+  const nextIn = pick(midi.inputs), nextOut = pick(midi.outputs);
+  if (nextIn?.id === input?.id && nextOut?.id === output?.id) return;
+  if (input) input.onmidimessage = null;
+  input = nextIn;
+  output = nextOut;
+  lastStatus = 0;
+  if (input && output) {
+    input.onmidimessage = onMessage;
+    watchedSince = performance.now();
+    setLink("Found the pedal, reading its settings…");
+    send(GET);
+    send(WATCH);
+  } else {
+    $("controls").disabled = true;
+    setLink("Pedal not found. Connect it in Audio MIDI Setup, under Bluetooth.");
+  }
+}
+
+async function connect() {
+  if (!navigator.requestMIDIAccess) {
+    setLink("This browser can't use MIDI. Open this page in Chrome.");
+    return;
+  }
+  try {
+    midi = await navigator.requestMIDIAccess({ sysex: true });
+  } catch (err) {
+    setLink("MIDI access was refused. Allow it from the icon left of the address, then press Connect.");
+    return;
+  }
+  $("connect").hidden = true;
+  midi.onstatechange = findPorts;
+  setLink("Pedal not found. Connect it in Audio MIDI Setup, under Bluetooth.");
+  findPorts();
+}
+
+// The pedal reports for 3 s after each request, and only while this page is on screen.
+setInterval(() => {
+  if (!output || document.hidden) return;
+  send(WATCH);
+  const now = performance.now();
+  if (now - Math.max(lastStatus, watchedSince) > 3000) {
+    $("controls").disabled = true;
+    setLink(lastStatus ? "The pedal stopped answering" : "The pedal isn't answering. Check that it's on, connected, and has the latest firmware.");
+    send(GET);
+  }
+}, 1000);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  watchedSince = performance.now();
+  send(GET);
+  send(WATCH);
+});
+
+document.querySelectorAll("[data-param]").forEach(buildParam);
+$("connect").onclick = connect;
+$("calibrate").onclick = () => send(CALIBRATE);
+$("freeze").onclick = () => send(FREEZE);
+$("defaults").onclick = () => {
+  if (confirm("Reset all settings to their defaults? The calibration is kept.")) send(DEFAULTS);
+};
+
+// Skip the button when permission was given before.
+navigator.permissions?.query({ name: "midi", sysex: true })
+  .then(p => { if (p.state === "granted") connect(); }, () => {});
+</script>
+</body>
+</html>
