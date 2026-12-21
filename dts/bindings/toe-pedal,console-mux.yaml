@@ -1,0 +1,13 @@
+description: |
+  The serial console, on a UART that also carries MIDI to and from the USB chip (see src/serial_link.h).
+  Acts as a UART device with polling only.
+
+compatible: "toe-pedal,console-mux"
+
+include: base.yaml
+
+properties:
+  uart:
+    type: phandle
+    required: true
+    description: The UART to the USB chip.

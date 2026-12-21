@@ -1,8 +1,9 @@
 # Toe pedal
 
 A hands-free expression pedal: a XIAO nRF54LM20A (rev 1.0) strapped to the top of the shoe. Raising the toes with
-the heel down sends a MIDI controller (CC 11, Expression, by default) over Bluetooth LE MIDI. It uses only the
-board's own IMU (LSM6DS3TR-C), so there's no wiring: board, LiPo on the battery pads, strap.
+the heel down sends a MIDI controller (CC 11, Expression, by default) over Bluetooth LE MIDI, or over USB once the
+board's USB chip has the pedal's firmware ([docs/usb-midi.md](docs/usb-midi.md)). It uses only the board's own IMU
+(LSM6DS3TR-C), so there's no wiring: board, LiPo on the battery pads, strap.
 
 ## Playing it
 
@@ -45,6 +46,10 @@ listening. On top of those, for the battery: one long yellow blink every 5 s = b
 
 macOS doesn't always reconnect Bluetooth MIDI devices by itself after sleep or reboot, so check Audio MIDI Setup as
 part of soundcheck.
+
+**USB instead of Bluetooth:** plug the pedal into the computer and it uses USB by itself; pull the cable and it goes
+back to Bluetooth, with the same calibration and settings. This needs a one-time change to the board's USB chip: see
+[docs/usb-midi.md](docs/usb-midi.md).
 
 ## Control from the Mac
 
@@ -115,6 +120,8 @@ battery attached it may read as charging or full, because the power chip can't t
   swivel gesture, freeze with lookback, pickup, and the calibration capture.
 - `src/ble_midi.c`: the standard BLE-MIDI service. Asks for an 11.25-15 ms connection interval. At most two messages
   queue; when the link is busy the newest value replaces older unsent ones, so delay doesn't build up.
+- `src/usb_midi.c`: MIDI over the serial line to the USB chip, shared with the console. `usb-bridge/` is that chip's
+  firmware. `src/midi_out.c` picks USB or Bluetooth.
 - `src/midi_rx.c`: parses MIDI from the host, including messages split over packets.
 - `src/remote_proto.c`, `src/remote.c`: the SysEx messages for the settings page, and the channel 16 notes. Controller
   values always go out before these.
@@ -125,7 +132,8 @@ battery attached it may read as charging or full, because the power chip can't t
 
 `tilt.c`, `pedal_core.c`, `midi_rx.c`, `params.c`, `remote_proto.c` and `battery_gauge.c` have no Zephyr dependencies.
 `tests/host/run.sh` tests them on the Mac: the pedal logic against a simulated foot with the board at several mounting
-angles, the parser with split, malformed and random packets, and the battery gauge.
+angles, the parser with split, malformed and random packets, the battery gauge, and the USB chip's MIDI conversion and
+descriptors.
 
 ## Build and flash
 

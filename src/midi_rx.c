@@ -67,6 +67,15 @@ static void on_data(struct midi_rx *rx, const struct midi_rx_handlers *h, uint8_
 	}
 }
 
+void midi_rx_byte(struct midi_rx *rx, const struct midi_rx_handlers *h, uint8_t b)
+{
+	if (b & 0x80) {
+		on_status(rx, h, b);
+	} else {
+		on_data(rx, h, b);
+	}
+}
+
 void midi_rx_packet(struct midi_rx *rx, const struct midi_rx_handlers *h, const uint8_t *buf, size_t len)
 {
 	bool after_timestamp = false;

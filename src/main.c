@@ -1,6 +1,6 @@
 /*
  * Toe-tilt expression pedal: reads the IMU at 416 Hz, turns the foot angle into a MIDI CC and sends it
- * over BLE-MIDI. The on-board button starts calibration; holding it for 5 s forgets paired hosts.
+ * over USB or Bluetooth MIDI. The on-board button starts calibration; holding it for 5 s forgets paired hosts.
  *
  * LEDs: red blinking = calibration, heel down; green blinking = calibration, toes up;
  * short red blink every second = not calibrated; red on = frozen; red slow blink = waiting for pickup;
@@ -20,8 +20,10 @@
 #include "app.h"
 #include "battery.h"
 #include "ble_midi.h"
+#include "midi_out.h"
 #include "imu.h"
 #include "remote.h"
+#include "usb_midi.h"
 
 LOG_MODULE_REGISTER(pedal, LOG_LEVEL_INF);
 
@@ -29,7 +31,6 @@ LOG_MODULE_REGISTER(pedal, LOG_LEVEL_INF);
 #define BUTTON_SHORT_MAX_MS 2000
 #define BUTTON_FORGET_MS 5000
 #define STREAM_PERIOD_MS 50
-#define LINK_POLL_MS 100
 #define RESULT_FLASH_MS 1000
 
 static const struct gpio_dt_spec led_red = GPIO_DT_SPEC_GET(DT_NODELABEL(red_led), gpios);
@@ -42,7 +43,7 @@ static struct pedal_core core;
 static struct cal_capture cap;
 static bool calibrating;
 static enum cal_result last_cal;
-static bool host_listening;
+static enum midi_route route;
 
 static atomic_t cal_request;
 static atomic_t freeze_request;
@@ -98,7 +99,7 @@ static void leds_update(uint32_t now)
 		} else if (core.picking_up) {
 			r = (now / 250) % 2;
 		}
-		b = !host_listening && now % 2000 < 40;
+		b = route == MIDI_ROUTE_NONE && now % 2000 < 40;
 
 		struct battery_status battery;
 
@@ -272,13 +273,14 @@ int app_send_test(uint8_t value)
 	struct pedal_cfg c;
 
 	cfg_get(&c);
-	return ble_midi_send_cc(c.channel, c.cc, value);
+	return midi_out_cc(c.channel, c.cc, value);
 }
 
 int main(void)
 {
 	leds_init();
-	if (ble_midi_init(&remote_handlers)) {
+	usb_midi_init(&remote_usb_handlers);
+	if (ble_midi_init(&remote_bluetooth_handlers)) {
 		return 0;
 	}
 	battery_start();
@@ -301,7 +303,7 @@ int main(void)
 	int pending = -1;
 	uint32_t samples = 0;
 	uint32_t last_cycles = k_cycle_get_32();
-	uint32_t next_stream = 0, next_link_poll = 0;
+	uint32_t next_stream = 0;
 
 	for (;;) {
 		struct vec3 accel, gyro;
@@ -351,18 +353,16 @@ int main(void)
 			print_events(events);
 		}
 
-		if (!is_before(now, next_link_poll)) {
-			struct ble_midi_status link;
+		enum midi_route now_route = midi_out_route();
 
-			ble_midi_get_status(&link);
-			if (link.subscribed && !host_listening && core.out >= 0) {
-				pending = core.out; /* a new host gets the current value right away */
+		if (now_route != route) {
+			route = now_route;
+			if (core.out >= 0) {
+				pending = core.out; /* the new listener gets the current value right away */
 			}
-			host_listening = link.subscribed;
-			next_link_poll = now + LINK_POLL_MS;
 		}
 
-		if (pending >= 0 && ble_midi_send_cc(cur.channel, cur.cc, (uint8_t)pending) != -EBUSY) {
+		if (pending >= 0 && midi_out_cc(cur.channel, cur.cc, (uint8_t)pending) != -EBUSY) {
 			pending = -1;
 		}
 

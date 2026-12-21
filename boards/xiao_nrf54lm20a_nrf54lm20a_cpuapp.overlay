@@ -24,3 +24,16 @@
 &i2c22 {
 	status = "disabled";
 };
+
+/* uart20 goes to the SAMD11 USB chip and carries the console and MIDI; src/usb_midi.c keeps them apart. */
+/ {
+	chosen {
+		zephyr,console = &console_mux;
+		zephyr,shell-uart = &console_mux;
+	};
+
+	console_mux: console-mux {
+		compatible = "toe-pedal,console-mux";
+		uart = <&uart20>;
+	};
+};

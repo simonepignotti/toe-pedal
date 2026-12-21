@@ -221,6 +221,11 @@ int ble_midi_send_sysex(const uint8_t *data, size_t len)
 	return notify(packet, n);
 }
 
+bool ble_midi_listening(void)
+{
+	return subscribed;
+}
+
 void ble_midi_get_status(struct ble_midi_status *out)
 {
 	struct bt_conn *conn = current_conn;

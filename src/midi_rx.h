@@ -1,5 +1,5 @@
 /*
- * Parser for BLE-MIDI packets from the host. Plain C with no Zephyr dependencies, so the host tests can
+ * Parser for MIDI from the host, as plain bytes or as BLE-MIDI packets. Plain C with no Zephyr dependencies, so the host tests can
  * build it.
  */
 #ifndef MIDI_RX_H
@@ -31,7 +31,10 @@ struct midi_rx {
 /* Forgets any partial message, for a new connection. */
 void midi_rx_reset(struct midi_rx *rx);
 
-/* Parses one packet (one characteristic write). */
+/* Parses one byte of a plain MIDI stream. */
+void midi_rx_byte(struct midi_rx *rx, const struct midi_rx_handlers *h, uint8_t b);
+
+/* Parses one BLE-MIDI packet (one characteristic write). */
 void midi_rx_packet(struct midi_rx *rx, const struct midi_rx_handlers *h, const uint8_t *buf, size_t len);
 
 #endif

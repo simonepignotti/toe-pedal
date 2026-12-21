@@ -9,6 +9,7 @@
 #include "battery.h"
 #include "ble_midi.h"
 #include "params.h"
+#include "usb_midi.h"
 
 static bool parse_long(const struct shell *sh, const char *arg, long lo, long hi, long *out)
 {
@@ -91,6 +92,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	} else {
 		shell_print(sh, "pickup: off, unfreezing jumps to the foot");
 	}
+	shell_print(sh, "USB MIDI: %s", usb_midi_connected() ? "connected, values go here" : "not connected");
 	if (b.connected) {
 		shell_print(sh, "Bluetooth: connected, %s, interval %u.%02u ms, %s, %u sent, %u skipped",
 			    b.subscribed ? "listening" : "not listening yet", b.interval_us / 1000,
@@ -259,7 +261,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(smooth, NULL, "<0-200>: output smoothing in ms.", cmd_smooth, 2, 0),
 	SHELL_CMD_ARG(fusion, NULL, "<50-2000>: gyro trust time in ms before gravity corrects it.",
 		      cmd_fusion, 2, 0),
-	SHELL_CMD_ARG(dead, NULL, "<lo> <hi>: % of travel held at 0 and at 127 (0-30 each).", cmd_dead,
+	SHELL_CMD_ARG(dead, NULL, "<lo> <hi>: percent of travel held at 0 and at 127 (0-30 each).", cmd_dead,
 		      3, 0),
 	SHELL_CMD_ARG(swivel, NULL, "on|off|<100-1000>: swivel freeze, or how fast the outward flick must be in deg/s.",
 		      cmd_swivel, 2, 0),

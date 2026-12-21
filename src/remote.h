@@ -8,8 +8,9 @@
 #include "midi_rx.h"
 #include "pedal_core.h"
 
-/* Called from the Bluetooth thread. */
-extern const struct midi_rx_handlers remote_handlers;
+/* For MIDI from each connection. May be called from different threads. */
+extern const struct midi_rx_handlers remote_bluetooth_handlers;
+extern const struct midi_rx_handlers remote_usb_handlers;
 
 /*
  * For the main loop, after each sample. Sends at most one waiting SysEx message, and only when link_free:

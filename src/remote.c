@@ -8,7 +8,7 @@
 
 #include "app.h"
 #include "battery.h"
-#include "ble_midi.h"
+#include "midi_out.h"
 #include "params.h"
 #include "remote_proto.h"
 
@@ -28,6 +28,7 @@ LOG_MODULE_REGISTER(remote, LOG_LEVEL_INF);
 static atomic_t to_send;
 static atomic_t watching;
 static atomic_t watch_until;
+static atomic_t reply_route; /* enum midi_route of the last SysEx request */
 
 static void on_channel_message(uint8_t status, uint8_t d1, uint8_t d2)
 {
@@ -41,13 +42,14 @@ static void on_channel_message(uint8_t status, uint8_t d1, uint8_t d2)
 	}
 }
 
-static void on_sysex(const uint8_t *data, size_t len)
+static void on_sysex(enum midi_route route, const uint8_t *data, size_t len)
 {
 	struct remote_cmd cmd;
 
 	if (!remote_decode(data, len, &cmd)) {
 		return;
 	}
+	atomic_set(&reply_route, route);
 
 	switch (cmd.type) {
 	case REMOTE_GET:
@@ -76,9 +78,24 @@ static void on_sysex(const uint8_t *data, size_t len)
 	}
 }
 
-const struct midi_rx_handlers remote_handlers = {
+static void on_bluetooth_sysex(const uint8_t *data, size_t len)
+{
+	on_sysex(MIDI_ROUTE_BLUETOOTH, data, len);
+}
+
+static void on_usb_sysex(const uint8_t *data, size_t len)
+{
+	on_sysex(MIDI_ROUTE_USB, data, len);
+}
+
+const struct midi_rx_handlers remote_bluetooth_handlers = {
 	.channel = on_channel_message,
-	.sysex = on_sysex,
+	.sysex = on_bluetooth_sysex,
+};
+
+const struct midi_rx_handlers remote_usb_handlers = {
+	.channel = on_channel_message,
+	.sysex = on_usb_sysex,
 };
 
 /* Queues what changed since the last call, so changes from the shell reach the host too. */
@@ -134,7 +151,7 @@ static bool send_waiting(const struct pedal_cfg *cfg)
 	/* Cleared first, so a request that arrives while this one goes out isn't lost. */
 	atomic_and(&to_send, ~bit);
 
-	int err = ble_midi_send_sysex(buf, len);
+	int err = midi_out_sysex(atomic_get(&reply_route), buf, len);
 
 	if (err == -EBUSY) {
 		atomic_or(&to_send, bit);
@@ -179,7 +196,7 @@ void remote_poll(const struct pedal_cfg *cfg, uint32_t now_ms, bool link_free)
 		.swivel_dps = swivel_peak,
 	};
 
-	if (ble_midi_send_sysex(buf, remote_encode_status(buf, &out)) != -EBUSY) {
+	if (midi_out_sysex(atomic_get(&reply_route), buf, remote_encode_status(buf, &out)) != -EBUSY) {
 		swivel_peak = 0.0f;
 		next_status = now_ms + STATUS_PERIOD_MS;
 	}

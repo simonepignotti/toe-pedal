@@ -8,6 +8,7 @@ target_sources(app PRIVATE
 	src/battery.c
 	src/battery_gauge.c
 	src/ble_midi.c
+	src/midi_out.c
 	src/midi_rx.c
 	src/params.c
 	src/remote.c
@@ -15,5 +16,6 @@ target_sources(app PRIVATE
 	src/config.c
 	src/shell.c
 	src/tilt.c
+	src/usb_midi.c
 	src/pedal_core.c
 )

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Toe Pedal settings</title>
 <!--
-  Talks to the pedal with the SysEx messages described in src/remote_proto.h, over the Mac's own
-  Bluetooth MIDI connection. Needs a browser with Web MIDI (Chrome).
+  Talks to the pedal with the SysEx messages described in src/remote_proto.h, over the computer's own
+  MIDI connection, USB or Bluetooth. Needs a browser with Web MIDI (Chrome).
 -->
 <style>
 :root {
@@ -335,7 +335,7 @@ function drawCurve() {
 
 function showStatus(s) {
   lastStatus = performance.now();
-  setLink("Connected");
+  setLink(`Connected over ${isBluetooth(output) ? "Bluetooth" : "USB"}`);
   $("controls").disabled = false;
 
   const calibrating = s.flags & CALIBRATING, ready = s.flags & READY;
@@ -549,8 +549,13 @@ function setLink(text) {
   say($("link"), text);
 }
 
+const isBluetooth = port => /bluetooth/i.test(port.name);
+
 function findPorts() {
-  const pick = ports => [...ports.values()].find(p => p.state === "connected" && /toe pedal/i.test(`${p.manufacturer} ${p.name}`));
+  // With the cable in, the pedal shows up twice. It sends its values over USB then, so USB goes first.
+  const pick = ports => [...ports.values()]
+    .filter(p => p.state === "connected" && /toe pedal/i.test(`${p.manufacturer} ${p.name}`))
+    .sort((a, b) => isBluetooth(a) - isBluetooth(b))[0];
   const nextIn = pick(midi.inputs), nextOut = pick(midi.outputs);
   if (nextIn?.id === input?.id && nextOut?.id === output?.id) return;
   if (input) input.onmidimessage = null;
@@ -565,7 +570,7 @@ function findPorts() {
     send(WATCH);
   } else {
     $("controls").disabled = true;
-    setLink("Pedal not found. Connect it in Audio MIDI Setup, under Bluetooth.");
+    setLink("Pedal not found. Plug it in, or connect it in Audio MIDI Setup, under Bluetooth.");
   }
 }
 
@@ -582,7 +587,7 @@ async function connect() {
   }
   $("connect").hidden = true;
   midi.onstatechange = findPorts;
-  setLink("Pedal not found. Connect it in Audio MIDI Setup, under Bluetooth.");
+  setLink("Pedal not found. Plug it in, or connect it in Audio MIDI Setup, under Bluetooth.");
   findPorts();
 }
 

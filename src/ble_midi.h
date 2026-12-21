@@ -34,6 +34,9 @@ int ble_midi_send_cc(uint8_t channel, uint8_t cc, uint8_t value);
  */
 int ble_midi_send_sysex(const uint8_t *data, size_t len);
 
+/* A host is connected and wants MIDI. */
+bool ble_midi_listening(void);
+
 void ble_midi_get_status(struct ble_midi_status *out);
 
 /* Removes all bonds, disconnects and advertises again. */

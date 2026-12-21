@@ -15,3 +15,7 @@ cc $cflags -o "$out" test_remote.c $src/midi_rx.c $src/params.c $src/remote_prot
 echo "battery:"
 cc $cflags -o "$out" test_battery.c $src/battery_gauge.c -lm
 "$out"
+echo "usb:"
+usb=../../usb-bridge
+cc $cflags -I$usb/src -isystem $usb/free-dap/usb -o "$out" test_usb.c $usb/src/midi_events.c $usb/src/usb_descriptors.c $src/midi_rx.c
+"$out"
