@@ -318,6 +318,7 @@ int main(void)
 
 		if (calibrating) {
 			calibration_step(accel, gyro, now);
+			atomic_set(&freeze_request, 0); /* not kept for when calibration ends */
 			apply_config_changes(); /* so the status never pairs "done" with the old travel */
 		} else {
 			uint32_t events = 0;
