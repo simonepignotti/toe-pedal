@@ -1,5 +1,6 @@
 #include "pedal_core.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* How far the smoothed value must move from the last sent value before a new one goes out. */
@@ -24,6 +25,7 @@ void pedal_cfg_defaults(struct pedal_cfg *cfg)
 		.swivel_dps = 250,
 		.lookback_ms = 100,
 		.pickup = true,
+		.pickup_window = PEDAL_PICKUP_WINDOW_DEFAULT,
 	};
 }
 
@@ -87,6 +89,14 @@ static int hist_at(const struct pedal_core *c, uint32_t t)
 	return found;
 }
 
+/* The foot is close enough to the held value, or has passed it, to take over. */
+static bool pickup_reached(const struct pedal_core *c, const struct pedal_cfg *cfg)
+{
+	int gap = c->live - c->held;
+
+	return abs(gap) <= cfg->pickup_window || sign_of(gap) != c->pickup_sign;
+}
+
 uint32_t pedal_core_toggle_freeze(struct pedal_core *c, const struct pedal_cfg *cfg, uint32_t since_ms)
 {
 	if (!c->frozen && !c->picking_up) {
@@ -102,9 +112,18 @@ uint32_t pedal_core_toggle_freeze(struct pedal_core *c, const struct pedal_cfg *
 	c->picking_up = false;
 	if (events == PEDAL_EV_UNFROZEN && cfg->pickup) {
 		c->pickup_sign = sign_of(c->live - c->held);
-		c->picking_up = c->pickup_sign != 0;
+		c->picking_up = !pickup_reached(c, cfg);
 	}
 	return events;
+}
+
+/* Once a swivel is fast, the output goes back to, and holds, the value a freeze would take. */
+static void swivel_hold_if_fast(struct pedal_core *c, const struct pedal_cfg *cfg)
+{
+	if (c->swivel_fast && !c->swivel_holding) {
+		c->swivel_holding = true;
+		c->swivel_hold_value = hist_at(c, c->swivel_start_ms - cfg->lookback_ms);
+	}
 }
 
 /* See PEDAL_SWIVEL_* in pedal_core.h. */
@@ -131,9 +150,11 @@ static bool swivel_detect(struct pedal_core *c, const struct pedal_cfg *cfg, flo
 		if (outward_rate > fast) {
 			c->swivel_fast = true;
 		}
+		swivel_hold_if_fast(c, cfg);
 		if (c->swivel_fast && c->swivel_peak >= PEDAL_SWIVEL_MIN_DEG * TILT_DEG2RAD &&
 		    outward <= PEDAL_SWIVEL_RETURN * c->swivel_peak) {
 			c->swivel_sign = 0;
+			c->swivel_holding = false; /* the freeze or unfreeze takes over */
 			c->swivel_quiet_until_ms = now_ms + PEDAL_SWIVEL_COOLDOWN_MS;
 			return true;
 		}
@@ -145,6 +166,7 @@ static bool swivel_detect(struct pedal_core *c, const struct pedal_cfg *cfg, flo
 			return false;
 		}
 		c->swivel_sign = 0;
+		c->swivel_holding = false; /* not a swivel after all: follow the foot again */
 	}
 
 	if (fabsf(yaw) > arm) {
@@ -153,6 +175,7 @@ static bool swivel_detect(struct pedal_core *c, const struct pedal_cfg *cfg, flo
 		c->swivel_angle = yaw * dt;
 		c->swivel_peak = fabsf(yaw) * dt;
 		c->swivel_start_ms = now_ms;
+		swivel_hold_if_fast(c, cfg);
 	}
 	return false;
 }
@@ -197,16 +220,27 @@ int pedal_core_step(struct pedal_core *c, const struct pedal_cfg *cfg, struct ve
 	float yaw = tilt_yaw_rate(accel, gyro);
 
 	c->yaw_dps = yaw * TILT_RAD2DEG;
-	if (cfg->swivel_freeze && swivel_detect(c, cfg, yaw, dt, now_ms)) {
+	if (!cfg->swivel_freeze) {
+		c->swivel_sign = 0;
+		c->swivel_holding = false;
+	} else if (swivel_detect(c, cfg, yaw, dt, now_ms)) {
 		*events |= pedal_core_toggle_freeze(c, cfg, c->swivel_start_ms);
 	}
 
-	if (c->picking_up && sign_of(c->live - c->held) != c->pickup_sign) {
+	if (c->picking_up && pickup_reached(c, cfg)) {
 		c->picking_up = false;
 		*events |= PEDAL_EV_PICKED_UP;
 	}
 
-	int want = (c->frozen || c->picking_up) ? c->held : c->live;
+	int want;
+
+	if (c->frozen || c->picking_up) {
+		want = c->held;
+	} else if (c->swivel_holding) {
+		want = c->swivel_hold_value;
+	} else {
+		want = c->live;
+	}
 
 	if (want == c->out) {
 		return -1;

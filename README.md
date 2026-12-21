@@ -10,7 +10,7 @@ board's own IMU (LSM6DS3TR-C), so there's no wiring: board, LiPo on the battery 
 |---|---|
 | Raise the toes, heel down | Value goes from 0 (rest) to 127 (toes fully up, as calibrated) |
 | Swivel the toes sideways and back, quickly | Freeze the value. Then you can move freely, step, or stand on that foot |
-| Swivel again | Unfreeze. With pickup on, the value holds until your foot passes the frozen position, so there's no jump |
+| Swivel again | Unfreeze. With pickup on, the value holds until your foot gets within 10 steps of the frozen value (or passes it), so any jump is small |
 | Press the on-board button | Calibrate |
 | Hold the on-board button 5 s | Forget paired computers |
 
@@ -19,6 +19,10 @@ itself doesn't move the value. The outward flick must be faster than the swivel 
 cover at least 8 degrees; the return can be at any speed, as long as the toes come back most of the way (to within a
 third of how far they went) within 0.8 s of the start. Slow turns, one-way turns and small twitches don't count.
 In `pedal stream on`, the dps column is the fastest swivel since the previous line.
+
+The toes usually lift a little as they swivel. As soon as the outward flick passes the threshold, the output goes
+back to the value from just before the swivel and holds it, so the lift isn't heard. If the toes don't come back
+within 0.8 s, it wasn't a swivel, and the output follows the foot again.
 
 **Calibrate** once per mounting: press the button (red LED blinks), stand or sit with the heel down and the foot
 relaxed, and hold still about a second. When the green LED blinks, raise the toes all the way and hold still about
@@ -59,7 +63,7 @@ part of soundcheck.
 | `pedal fusion <50-2000>` | How long the gyro is trusted before gravity corrects it, in ms (default 300) |
 | `pedal swivel on`/`off`/`<100-1000>` | Swivel freeze on or off, or its speed threshold in deg/s |
 | `pedal lookback <0-300>` | Freeze the value from this many ms before the swivel began (default 100) |
-| `pedal pickup on`/`off` | Wait for the foot after unfreezing (default on) |
+| `pedal pickup on`/`off`/`<1-40>` | Wait for the foot after unfreezing (default on), or how close it must get in steps (default 10) |
 | `pedal defaults` | Reset settings, keeping the calibration |
 | `pedal forget` | Forget paired computers |
 

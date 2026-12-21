@@ -106,7 +106,13 @@ struct sim {
 	int out;
 	uint32_t events;
 	int sends;
+	int out_min, out_max; /* range of values sent since sim_track() */
 };
+
+static void sim_track(struct sim *s)
+{
+	s->out_min = s->out_max = s->out;
+}
 
 static uint32_t sim_now(const struct sim *s)
 {
@@ -139,6 +145,8 @@ static void sim_run(struct sim *s, float pitch_to, float yaw_to, int ms)
 		if (v >= 0) {
 			s->out = v;
 			s->sends++;
+			s->out_min = v < s->out_min ? v : s->out_min;
+			s->out_max = v > s->out_max ? v : s->out_max;
 		}
 		s->events |= ev;
 	}
@@ -328,6 +336,79 @@ static void test_swivel_slow_return(void)
 	CHECK(s.events & PEDAL_EV_UNFROZEN, "fast out, 25 deg/s back unfreezes");
 }
 
+/*
+ * From the user's trace: the toes lift about 3.5 degrees while swivelling. That lift must not reach the
+ * output: the value stays at what it was before the swivel, then freezes there.
+ */
+static void test_swivel_no_jump(void)
+{
+	struct sim s;
+
+	sim_init(&s, odd_mount(), 30);
+	s.cfg.swivel_dps = 130;
+	sim_run(&s, 2.6f, 0, 400);
+	sim_run(&s, 2.6f, 0, 300);
+	int before = s.out;
+
+	sim_track(&s);
+	s.events = 0;
+	sim_run(&s, 3.1f, 1.5f, 20); /* starting to turn: 75 deg/s, below the threshold */
+	sim_run(&s, 6.1f, 13.5f, 50); /* the flick out: 240 deg/s, toes lifting */
+	sim_run(&s, 3.0f, 0, 200);    /* back at 60 deg/s */
+	CHECK(s.events & PEDAL_EV_FROZEN, "swivel with toe lift freezes");
+	CHECK(s.out == before, "frozen at the value before the swivel, %d, got %d", before, s.out);
+	CHECK(s.out_max - before <= 2, "during the swivel the value rose at most 2, went %d -> %d",
+	      before, s.out_max);
+}
+
+/* A fast turn that never comes back holds the value only until the gesture window ends. */
+static void test_failed_swivel_releases(void)
+{
+	struct sim s;
+
+	sim_init(&s, odd_mount(), 30);
+	s.cfg.swivel_dps = 130;
+	sim_run(&s, 10, 0, 400);
+	sim_run(&s, 10, 0, 300);
+	sim_run(&s, 14, 30, 100); /* fast turn one way with the toes going up */
+	CHECK(s.core.swivel_holding, "held while it could still be a swivel");
+	sim_run(&s, 14, 30, 800);
+	CHECK(!s.core.swivel_holding && !s.core.frozen, "released once the window passed");
+	CHECK(s.out == s.core.live, "following the foot again: sent %d, foot %d", s.out, s.core.live);
+	/* (14/30 - 0.04) / 0.92 * 127 = 59 */
+	CHECK(abs(s.out - 59) <= 2, "14 of 30 degrees sends about 59, got %d", s.out);
+}
+
+/* Pickup takes over within pickup_window steps, so a frozen value near the top is reachable. */
+static void test_pickup_window(void)
+{
+	struct sim s;
+
+	sim_init(&s, odd_mount(), 30);
+	sim_run(&s, 28.5f, 0, 400);
+	sim_run(&s, 28.5f, 0, 300);
+	int frozen_at = s.out;
+
+	CHECK(frozen_at >= 124, "near the top sends at least 124, got %d", frozen_at);
+	pedal_core_toggle_freeze(&s.core, &s.cfg, sim_now(&s));
+	sim_run(&s, 10, 0, 400);
+	pedal_core_toggle_freeze(&s.core, &s.cfg, sim_now(&s));
+	CHECK(s.core.picking_up, "waiting for pickup after unfreezing far from the value");
+
+	sim_run(&s, 24, 0, 300); /* about 105: still more than 10 away */
+	CHECK(s.core.picking_up && s.out == frozen_at, "21 steps away still holds %d, got %d",
+	      frozen_at, s.out);
+	sim_run(&s, 27, 0, 300); /* about 119: within 10 */
+	CHECK(!s.core.picking_up, "within 10 steps picks up without reaching %d", frozen_at);
+	CHECK(abs(s.out - 119) <= 2, "then follows the foot, about 119, got %d", s.out);
+
+	/* Unfreezing close to the frozen value needs no pickup at all. */
+	pedal_core_toggle_freeze(&s.core, &s.cfg, sim_now(&s));
+	sim_run(&s, 26, 0, 300);
+	pedal_core_toggle_freeze(&s.core, &s.cfg, sim_now(&s));
+	CHECK(!s.core.picking_up, "unfreezing within 10 steps follows the foot right away");
+}
+
 /* Turning the body, one-way turns, slow swivels and small twitches must not freeze. */
 static void test_no_false_swivel(void)
 {
@@ -403,6 +484,9 @@ int main(void)
 	test_still_output_is_quiet();
 	test_swivel_freeze_and_pickup();
 	test_swivel_slow_return();
+	test_swivel_no_jump();
+	test_failed_swivel_releases();
+	test_pickup_window();
 	test_no_false_swivel();
 	test_calibration_rejects_small_range();
 	test_curve();

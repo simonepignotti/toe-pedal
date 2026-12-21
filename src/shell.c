@@ -59,8 +59,14 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "response: dead zones %u%% and %u%%, curve %u.%02u, smoothing %u ms, fusion %u ms",
 		    c.dead_lo_pct, c.dead_hi_pct, c.curve_x100 / 100, c.curve_x100 % 100, c.smooth_ms,
 		    c.fusion_ms);
-	shell_print(sh, "swivel freeze: %s at %u deg/s, lookback %u ms, pickup %s",
-		    c.swivel_freeze ? "on" : "off", c.swivel_dps, c.lookback_ms, c.pickup ? "on" : "off");
+	shell_print(sh, "swivel freeze: %s at %u deg/s, lookback %u ms", c.swivel_freeze ? "on" : "off",
+		    c.swivel_dps, c.lookback_ms);
+	if (c.pickup) {
+		shell_print(sh, "pickup: on, takes over within %u steps of the frozen value",
+			    c.pickup_window);
+	} else {
+		shell_print(sh, "pickup: off, unfreezing jumps to the foot");
+	}
 	if (b.connected) {
 		shell_print(sh, "Bluetooth: connected, %s, interval %u.%02u ms, %s, %u sent, %u skipped",
 			    b.subscribed ? "listening" : "not listening yet", b.interval_us / 1000,
@@ -176,15 +182,23 @@ static int cmd_swivel(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_pickup(const struct shell *sh, size_t argc, char **argv)
 {
-	bool on;
+	bool on = true;
+	long window = 0;
 
-	if (!parse_on_off(sh, argv[1], &on)) {
-		return -EINVAL;
+	if (strcmp(argv[1], "on") != 0 && strcmp(argv[1], "off") != 0) {
+		if (!parse_long(sh, argv[1], 1, 40, &window)) {
+			return -EINVAL;
+		}
+	} else {
+		parse_on_off(sh, argv[1], &on);
 	}
 
 	struct pedal_cfg *c = cfg_lock();
 
 	c->pickup = on;
+	if (window) {
+		c->pickup_window = window;
+	}
 	cfg_unlock();
 	return 0;
 }
@@ -234,7 +248,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 		      cmd_swivel, 2, 0),
 	SHELL_CMD_ARG(lookback, NULL, "<0-300>: freeze the value from this many ms before the swivel.",
 		      cmd_lookback_ms, 2, 0),
-	SHELL_CMD_ARG(pickup, NULL, "on|off: after unfreezing, wait until the foot reaches the value.",
+	SHELL_CMD_ARG(pickup, NULL,
+		      "on|off|<1-40>: after unfreezing, wait until the foot is within this many steps.",
 		      cmd_pickup, 2, 0),
 	SHELL_CMD_ARG(defaults, NULL, "Reset settings, keeping the calibration.", cmd_defaults, 1, 0),
 	SHELL_CMD_ARG(forget, NULL, "Forget paired hosts (same as holding the button 5 s).",

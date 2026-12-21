@@ -12,8 +12,12 @@
 
 #include "tilt.h"
 
-/* Bump when struct pedal_cfg changes: stored settings with another version are ignored. */
-#define PEDAL_CFG_VERSION 1
+/*
+ * Bump when struct pedal_cfg changes, and teach config.c to convert the previous version so stored
+ * calibrations survive. Version 2 added pickup_window.
+ */
+#define PEDAL_CFG_VERSION 2
+#define PEDAL_PICKUP_WINDOW_DEFAULT 10
 
 struct pedal_cfg {
 	uint16_t version;
@@ -30,6 +34,7 @@ struct pedal_cfg {
 	uint16_t swivel_dps;  /* speed the outward flick of a swivel must exceed */
 	uint16_t lookback_ms; /* the frozen value is the one this long before the gesture started */
 	bool pickup;          /* after unfreezing, hold until the foot reaches the frozen value */
+	uint8_t pickup_window; /* "reaches" means within this many steps, so up to this big a jump */
 };
 
 void pedal_cfg_defaults(struct pedal_cfg *cfg);
@@ -72,6 +77,12 @@ struct pedal_core {
 	bool swivel_fast;   /* the outward turn has passed swivel_dps */
 	float swivel_angle; /* signed yaw since the swivel started, radians */
 	float swivel_peak;  /* furthest point in the outward direction, radians */
+	/*
+	 * While a fast swivel is in progress the output holds the value from before it started: the toes
+	 * often lift a little as they swivel, and that shouldn't reach the output if the swivel freezes.
+	 */
+	bool swivel_holding;
+	int swivel_hold_value;
 	uint32_t swivel_start_ms;
 	uint32_t swivel_quiet_until_ms;
 
