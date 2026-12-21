@@ -52,8 +52,12 @@ button:disabled { opacity: .45; cursor: default; }
 .bar b { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
 .note { color: var(--muted); font-size: 13px; margin: 0; }
 .actions { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
-#cal { margin: 16px 0 0; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--accent); font-weight: 600; }
-#cal.failed { border-color: var(--hold); }
+#cal, #preview, #backupnote { margin: 16px 0 0; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--accent); }
+#cal, #backupnote, #previewtitle { font-weight: 600; }
+#cal.failed, #backupnote.failed { border-color: var(--hold); }
+#backupnote { white-space: pre-line; }
+#previewtitle { margin: 0; }
+#changes { margin: 8px 0 0; padding-left: 20px; }
 .row { display: grid; grid-template-columns: 1fr 180px 92px; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .row:first-of-type { border-top: 0; }
 .row .note { grid-column: 1 / -1; }
@@ -148,7 +152,25 @@ fieldset:disabled { opacity: .5; }
       <div data-param="11"></div>
     </section>
 
-    <div><button id="defaults">Reset settings</button></div>
+    <section>
+      <h2>Backup</h2>
+      <p class="note">Saves the settings above to a text file you can read and edit. The calibration isn't included.</p>
+      <div class="actions">
+        <button id="backup">Save to file</button>
+        <button id="restore">Restore from file</button>
+        <button id="defaults">Reset settings</button>
+        <input id="file" type="file" accept=".json,application/json" aria-label="Backup file" hidden>
+      </div>
+      <div id="preview" hidden>
+        <p id="previewtitle"></p>
+        <ul id="changes"></ul>
+        <div class="actions">
+          <button id="apply" class="primary">Restore</button>
+          <button id="cancel">Cancel</button>
+        </div>
+      </div>
+      <p id="backupnote" role="status" hidden></p>
+    </section>
   </fieldset>
 </main>
 
@@ -168,20 +190,21 @@ const SWIVEL_SCALE = 1000; // deg/s at the right end of the swivel bar
 const CC_NAMES = { 1: "Mod wheel", 2: "Breath", 4: "Foot", 7: "Volume", 10: "Pan", 11: "Expression",
                    64: "Sustain", 71: "Resonance", 74: "Cutoff" };
 
-// In the order of enum pedal_param in src/params.h. The ranges come from the pedal.
+// In the order of enum pedal_param in src/params.h. The ranges come from the pedal. The keys are the names
+// in backup files, so they must not change; a file holds the pedal's value divided by scale.
 const PARAMS = [
-  { label: "Channel", kind: "number" },
-  { label: "Controller (CC)", kind: "number", note: v => CC_NAMES[v] ? `CC ${v} is usually ${CC_NAMES[v]}.` : "" },
-  { label: "Dead zone at rest", unit: "%", note: () => "How far you lift before the value leaves 0." },
-  { label: "Dead zone at the top", unit: "%", note: () => "How far from fully up you already reach 127." },
-  { label: "Curve", show: v => (v / 100).toFixed(2), step: 5, note: () => "Above 1, finer control near rest." },
-  { label: "Smoothing", unit: " ms", note: () => "Higher is steadier but slower." },
-  { label: "Gyro trust", unit: " ms", step: 10, note: () => "How long quick movement is believed before gravity corrects it." },
-  { label: "Swivel freezes the value", kind: "switch" },
-  { label: "Speed needed", unit: " °/s", step: 10 },
-  { label: "Look back", unit: " ms", step: 5, note: () => "Freeze the value from this long before the swivel began." },
-  { label: "Wait for the foot", kind: "switch", note: v => v ? "The value holds until your foot reaches it." : "The value jumps to your foot." },
-  { label: "Take over within", unit: " steps", note: () => "Larger is easier to pick up, with a bigger jump." },
+  { key: "channel", label: "Channel", kind: "number" },
+  { key: "controller_cc", label: "Controller (CC)", kind: "number", note: v => CC_NAMES[v] ? `CC ${v} is usually ${CC_NAMES[v]}.` : "" },
+  { key: "dead_zone_rest_percent", label: "Dead zone at rest", unit: "%", note: () => "How far you lift before the value leaves 0." },
+  { key: "dead_zone_top_percent", label: "Dead zone at the top", unit: "%", note: () => "How far from fully up you already reach 127." },
+  { key: "curve", scale: 100, label: "Curve", show: v => (v / 100).toFixed(2), step: 5, note: () => "Above 1, finer control near rest." },
+  { key: "smoothing_ms", label: "Smoothing", unit: " ms", note: () => "Higher is steadier but slower." },
+  { key: "gyro_trust_ms", label: "Gyro trust", unit: " ms", step: 10, note: () => "How long quick movement is believed before gravity corrects it." },
+  { key: "swivel_freeze", label: "Swivel freezes the value", kind: "switch" },
+  { key: "swivel_speed_deg_per_s", label: "Speed needed", unit: " °/s", step: 10 },
+  { key: "swivel_look_back_ms", label: "Look back", unit: " ms", step: 5, note: () => "Freeze the value from this long before the swivel began." },
+  { key: "pickup", label: "Wait for the foot", kind: "switch", note: v => v ? "The value holds until your foot reaches it." : "The value jumps to your foot." },
+  { key: "pickup_within_steps", label: "Take over within", unit: " steps", note: () => "Larger is easier to pick up, with a bigger jump." },
 ];
 const [CHANNEL, CC, DEAD_LO, DEAD_HI, CURVE, , , , SWIVEL_DPS] = PARAMS.keys();
 
@@ -268,6 +291,7 @@ function showParam(id, value, min, max) {
   const p = PARAMS[id];
   p.input.min = min;
   p.input.max = max;
+  checkRestored(id, value);
   if (performance.now() - (p.touched ?? -1e9) < 500) return; // still being dragged here
   values[id] = value;
   render(id);
@@ -281,12 +305,17 @@ function render(id) {
     p.input.step = p.step && (v - p.input.min) % p.step === 0 ? p.step : 1;
     p.input.value = v;
   }
-  const text = p.show ? p.show(v) : `${v}${p.unit || ""}`;
+  const text = describe(id, v);
   if (p.output) p.output.textContent = text;
   if (p.kind !== "number" && p.kind !== "switch") p.input.setAttribute("aria-valuetext", text);
   p.noteEl.textContent = p.note ? p.note(v) : "";
   if (id === DEAD_LO || id === DEAD_HI || id === CURVE) drawCurve();
   if (id === SWIVEL_DPS) $("threshold").style.left = `${v / SWIVEL_SCALE * 100}%`;
+}
+
+function describe(id, v) {
+  const p = PARAMS[id];
+  return p.kind === "switch" ? (v ? "on" : "off") : p.show ? p.show(v) : `${v}${p.unit || ""}`;
 }
 
 function response(x) { // the same shaping as pedal_core_step()
@@ -383,6 +412,137 @@ function showBattery(state, percent, volts) {
   $("volts").textContent = known ? `Estimated from ${volts.toFixed(2)} V.${state === 2 ? " Reads a little high while charging." : ""}` : "";
 }
 
+/* ---- Backup files ---- */
+
+const DEVICE = "Toe Pedal";
+let restoring = null;   // [id, value] pairs shown in the preview
+let unconfirmed = null; // Map of what was sent and the pedal hasn't answered yet
+let confirmTimer = 0;
+
+function backupText(date) {
+  const settings = {};
+  PARAMS.forEach((p, id) => {
+    settings[p.key] = p.kind === "switch" ? !!values[id] : values[id] / (p.scale || 1);
+  });
+  return JSON.stringify({ device: DEVICE, saved: date.toLocaleString("sv-SE"), settings }, null, 2) + "\n";
+}
+
+// Returns {values: Map, ignored: [names]}, or throws an Error whose message lists everything wrong.
+function parseBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`The file isn't valid JSON: ${err.message}`);
+  }
+  if (data?.device !== DEVICE || typeof data.settings !== "object" || !data.settings || Array.isArray(data.settings)) {
+    throw new Error("The file isn't a Toe Pedal backup.");
+  }
+  const found = new Map(), ignored = [], problems = [];
+  for (const [key, raw] of Object.entries(data.settings)) {
+    const id = PARAMS.findIndex(p => p.key === key);
+    if (id < 0) {
+      ignored.push(key);
+      continue;
+    }
+    const p = PARAMS[id], scale = p.scale || 1;
+    if (p.kind === "switch") {
+      if (typeof raw === "boolean") found.set(id, Number(raw));
+      else problems.push(`${key} must be true or false.`);
+      continue;
+    }
+    const min = Number(p.input.min), max = Number(p.input.max), v = Math.round(raw * scale);
+    if (typeof raw !== "number" || Math.abs(raw * scale - v) > 1e-6 || v < min || v > max) {
+      problems.push(`${key} must be a ${scale > 1 ? "number" : "whole number"} from ${min / scale} to ${max / scale}` +
+        (scale > 1 ? `, in steps of ${1 / scale}.` : "."));
+    } else {
+      found.set(id, v);
+    }
+  }
+  if (problems.length) throw new Error(`Nothing was changed.\n${problems.join("\n")}`);
+  if (!found.size) throw new Error("The file has no settings this page knows.");
+  return { values: found, ignored };
+}
+
+function backupNote(text, failed = false) {
+  $("backupnote").className = failed ? "failed" : "";
+  $("backupnote").hidden = !text;
+  $("backupnote").textContent = text;
+}
+
+function saveBackup() {
+  if (PARAMS.some((p, id) => values[id] === undefined)) {
+    backupNote("The pedal hasn't sent all its settings yet. Try again in a moment.", true);
+    return;
+  }
+  const now = new Date();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([backupText(now)], { type: "application/json" }));
+  link.download = `toe-pedal-${now.toLocaleString("sv-SE").slice(0, 16).replace(" ", "-").replace(":", "")}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  $("preview").hidden = true;
+  backupNote(`Saved as ${link.download}.`);
+}
+
+function previewBackup(name, text) {
+  restoring = null;
+  $("preview").hidden = true;
+  let backup;
+  try {
+    backup = parseBackup(text);
+  } catch (err) {
+    backupNote(err.message, true);
+    return;
+  }
+  const changes = [...backup.values].filter(([id, v]) => values[id] !== v);
+  const ignored = backup.ignored.length ? `Not known here, so ignored: ${backup.ignored.join(", ")}.` : "";
+  if (!changes.length) {
+    backupNote(`The pedal already has the settings in ${name}. ${ignored}`.trim());
+    return;
+  }
+  restoring = changes;
+  backupNote(ignored);
+  $("previewtitle").textContent = `${name} changes ${changes.length} ${changes.length === 1 ? "setting" : "settings"}:`;
+  $("changes").replaceChildren(...changes.map(([id, v]) => {
+    const li = document.createElement("li");
+    li.textContent = `${PARAMS[id].label}: ${describe(id, values[id])} → ${describe(id, v)}`;
+    return li;
+  }));
+  $("preview").hidden = false;
+  $("apply").focus();
+}
+
+function applyBackup() {
+  $("preview").hidden = true;
+  if (!restoring) return;
+  unconfirmed = new Map(restoring);
+  restoring = null;
+  backupNote("Restoring…");
+  unconfirmed.count = unconfirmed.size;
+  for (const [id, v] of unconfirmed) {
+    PARAMS[id].touched = undefined; // take the pedal's answer even right after a drag
+    setParam(id, v);
+  }
+  clearTimeout(confirmTimer);
+  confirmTimer = setTimeout(() => {
+    if (!unconfirmed) return;
+    const missing = [...unconfirmed.keys()].map(id => PARAMS[id].label).join(", ");
+    unconfirmed = null;
+    backupNote(`The pedal didn't confirm: ${missing}. Check the connection and restore again.`, true);
+  }, 3000);
+}
+
+function checkRestored(id, value) { // each PARAM from the pedal while a restore is under way
+  if (!unconfirmed || unconfirmed.get(id) !== value) return;
+  unconfirmed.delete(id);
+  if (unconfirmed.size) return;
+  const { count } = unconfirmed;
+  unconfirmed = null;
+  clearTimeout(confirmTimer);
+  backupNote(`Restored ${count} ${count === 1 ? "setting" : "settings"}.`);
+}
+
 /* ---- Connection ---- */
 
 function setLink(text) {
@@ -451,6 +611,21 @@ $("calibrate").onclick = () => send(CALIBRATE);
 $("freeze").onclick = () => send(FREEZE);
 $("defaults").onclick = () => {
   if (confirm("Reset all settings to their defaults? The calibration is kept.")) send(DEFAULTS);
+};
+$("backup").onclick = saveBackup;
+$("restore").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = ""; // so the same file can be picked again
+  if (!file) return;
+  if (file.size > 100000) backupNote("The file is too big to be a Toe Pedal backup.", true);
+  else previewBackup(file.name, await file.text());
+};
+$("apply").onclick = applyBackup;
+$("cancel").onclick = () => {
+  restoring = null;
+  $("preview").hidden = true;
+  backupNote("");
 };
 
 // Skip the button when permission was given before.

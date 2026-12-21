@@ -62,6 +62,11 @@ channel 16, and play the note from a clip. Everything else sent to the pedal is 
 the live value, walks through calibration, and changes every setting while you play. Settings are saved a second after
 the last change. Safari can't run it because it has no Web MIDI. The page only asks for live data while it's on screen.
 
+**Backup:** the page saves the settings to a JSON file with named values and units, such as `"swivel_speed_deg_per_s":
+130`, which you can read and edit. Restoring lists what will change and asks first. A file with a wrong value changes
+nothing, and settings missing from the file stay as they are. The calibration isn't in the backup, since it belongs to
+how the board sits on the shoe.
+
 The pedal doesn't ask for pairing, so whichever computer is connected can change its settings. It accepts one
 connection at a time.
 
