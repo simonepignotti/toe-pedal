@@ -41,8 +41,9 @@ settings are stored in the pedal, so they're the same both ways.
 
 ### What can go wrong
 
-- Seeed's firmware is replaced, and **your backup (step 3) is the only sure way back to it**. The forum post linked in
-  step 2 has a copy from another user's board, unofficial and untested here.
+- Seeed's firmware is replaced. The one from board `2E2AFF93` is saved in
+  [usb-bridge/backup-stock-firmware](../usb-bridge/backup-stock-firmware/README.md). For any other board, **make your own
+  backup first** (step 3): it may have another version.
 - If the new firmware doesn't work, you lose USB flashing and the serial console until it's fixed. Bluetooth and
   charging keep working, and the Pi can always flash either chip again.
 
@@ -113,7 +114,7 @@ cd ~/usb-bridge && sudo openocd -f rpi.cfg -c "init; reset halt" -c "flash write
 ```
 
 It must print `verified`. Keep the separate `-c` parts: OpenOCD prints only the last result of each one. To go back to
-Seeed's firmware, run the same command with `seeed-a.bin`.
+Seeed's firmware, see [usb-bridge/backup-stock-firmware](../usb-bridge/backup-stock-firmware/README.md).
 
 ### 5. Check
 
