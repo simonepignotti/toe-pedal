@@ -14,7 +14,8 @@ flashing and the serial console (see the [README](../README.md#build-and-flash))
 
 - Raspberry Pi 4 with Raspberry Pi OS and network access
 - XIAO nRF54LM20A and its USB-C cable
-- For the SAMD11: a soldering iron, or a 2-pin header held against the back pads with a clothespin
+- For the SAMD11: the XIAO expansion board used [as a clip](expansion-board-as-clip.md), a 2-pin header held against the
+  back pads with a clothespin, or a soldering iron
 - For the nRF54: the XIAO expansion board, if its debug header reaches this XIAO (step 1), or a soldering iron
 - 3 Dupont wires, 10-20 cm, female on the Pi's end
 - A multimeter

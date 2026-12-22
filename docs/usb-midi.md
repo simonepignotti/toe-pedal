@@ -68,6 +68,7 @@ Unplug the XIAO first. The pads are on the back of the board. A
 - **Use the pads ending in 2.** SWDIO, SWCLK and RST belong to the nRF54 (Seeed's V1.0 schematic, sheet 04).
 - This is the SAMD11 wiring from [debug-with-raspberry-pi.md](debug-with-raspberry-pi.md) plus the reset wire, which
   lets the Pi stop the chip before its firmware gets in the way.
+- To avoid soldering, use the XIAO expansion board [as a clip](expansion-board-as-clip.md).
 - Don't connect 3.3 V or 5 V. The SAMD11 only has power while the XIAO's own USB cable is plugged in, so plug that into
   the Mac or a charger once the wires are on.
 

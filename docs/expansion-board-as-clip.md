@@ -4,8 +4,8 @@ How to reach the SAMD11's debug pads on the back of a XIAO nRF54LM20A **without 
 of Seeed's XIAO expansion board. It replaces the soldering in
 [Debugging with a Raspberry Pi 4](debug-with-raspberry-pi.md); the commands are in that guide.
 
-**Status: an idea, not tried yet.** The positions come from Seeed's drawing of the expansion board and from holding the
-XIAO against it.
+**Status:** tested on 2026-12-22 with a XIAO nRF54LM20A V1.0, and it works. Still do the checks below each time: the
+board can sit slightly differently.
 
 ## How it works
 
