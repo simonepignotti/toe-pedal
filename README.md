@@ -172,6 +172,8 @@ no Zephyr dependencies.
 angles, the parser with split, malformed and random packets, the battery gauge, the choice between USB and
 Bluetooth, the list of Bluetooth devices, and the USB chip's MIDI conversion and descriptors.
 
+Size and processor load: [docs/firmware-stats.md](docs/firmware-stats.md).
+
 ## Build and flash
 
 ```sh
