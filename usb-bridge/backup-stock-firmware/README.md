@@ -1,8 +1,8 @@
 # Seeed's original USB chip firmware
 
 What the SAMD11 on the XIAO nRF54LM20A V1.0 had before the pedal's firmware replaced it: Seeed's debugger and serial
-port, without MIDI. Read from board `2E2AFF93` with a Raspberry Pi on 2026-12-22, as described in
-[docs/usb-midi.md](../../docs/usb-midi.md).
+port, without MIDI. Read from the author's board with a Raspberry Pi on 2026-12-22, as described in
+[USB MIDI](../../docs/usb-midi.md#3-back-up-seeeds-firmware).
 
 | File | What it is |
 |---|---|
@@ -13,13 +13,15 @@ port, without MIDI. Read from board `2E2AFF93` with a Raspberry Pi on 2026-12-22
 - It was read twice and both copies were identical.
 - **Don't write the user row.** Flashing doesn't change it, so there's nothing to restore, and wrong values can
   write-protect the chip or change how it starts.
-- The firmware is Seeed's. It's here only as a backup, so leave it out if this repository is ever made public.
+- **It belongs to Seeed Studio**, not to this project, and isn't covered by its licence. No licence for it was found. It's
+  here only so that you can restore a board, and will be removed if Seeed asks.
+- **If you have your own backup, prefer it:** your board may have come with another version.
 
 SHA-256, to check that the files are intact (`shasum -a 256 -c SHA256SUMS`): see [SHA256SUMS](SHA256SUMS).
 
 ## Restoring it
 
-**Not tried yet.** Wire the Raspberry Pi as in [docs/usb-midi.md](../../docs/usb-midi.md#2-wire-it). On the Mac, from the
+**Not tried yet.** Wire the Raspberry Pi as in [USB MIDI](../../docs/usb-midi.md#2-wire-it). On the Mac, from the
 repository's folder:
 
 ```sh

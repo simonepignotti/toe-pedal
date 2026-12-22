@@ -9,7 +9,7 @@
 // Render a part from the command line, for example:
 //   openscad -D 'part="base"' -o base.stl toe_pedal.scad
 
-include <../lib/BOSL2/std.scad>
+include <BOSL2/std.scad> // https://github.com/BelfrySCAD/BOSL2, in OpenSCAD's library folder
 
 /* [Output] */
 part = "assembly"; // [assembly, base, lid, support, fittest_base, fittest_lid, plate, section]

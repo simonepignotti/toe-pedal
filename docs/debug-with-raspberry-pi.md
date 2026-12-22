@@ -2,12 +2,13 @@
 
 How to use a Raspberry Pi 4 as an SWD probe, with OpenOCD driving its GPIO pins.
 
-**Status: not tested on this hardware.** The wiring and settings come from the OpenOCD 0.12 and Seeed config files.
+**Status:** the SAMD11's wiring and settings were used successfully to read and flash that chip. **The nRF54 parts of this
+guide haven't been tried.** They come from the OpenOCD 0.12 and Seeed config files.
 
 **You normally don't need this.** The board has its own debugger, a SAMD11 chip behind the USB-C port. Use it for
-flashing and the serial console (see the [README](../README.md#build-and-flash)). A Pi is useful if:
+flashing and the serial console (see [Building and flashing](building.md#3-flash)). A Pi is useful if:
 
-- the SAMD11's firmware is broken or you want to replace it, or
+- the SAMD11's firmware is broken, or you want to replace it (for USB MIDI, follow [that guide](usb-midi.md) instead), or
 - the USB debugger can't reach the nRF54.
 
 ## What you need
@@ -103,18 +104,20 @@ cd ~/xiao-swd && sudo openocd -s . -f identify.cfg -c init -c "chip.dap info" -c
 | Error, or a value that changes between runs | Wiring fault, or something else driving the lines |
 
 **Stop here if the ID isn't the chip you want.** The SAMD11 also drives the nRF54's lines when the USB debugger is in
-use, so close OpenOCD on the Mac. If it still interferes while you work on the nRF54, connect the XIAO's `SAMD11_RESET` pad to GND. The expansion board's RESET pin isn't necessarily the same signal. The USB
-console and debugger don't work while it's held. Remove the wire and power-cycle the board afterwards.
+use, so close OpenOCD on the Mac. If it still interferes while you work on the
+nRF54, connect the XIAO's `RST2` pad, the SAMD11's reset, to GND. The expansion board's RESET pin isn't necessarily the
+same signal. The USB console and debugger don't work while it's held. Remove the wire and power-cycle the board afterwards.
 
 ## 5. Work on the nRF54LM20A
 
 > **Seeed's config can erase the whole chip by itself.** If it finds the nRF54 read-protected, it mass-erases it,
 > including the calibration and settings. The commands below replace that behaviour with a message. Keep that part.
 
-Copy Seeed's config and the built firmware from the Mac, replacing `<user>@<pi>`:
+Copy Seeed's config and the built firmware from the Mac, from the repository's folder after `source env.sh`, replacing
+`<user>@<pi>`:
 
 ```bash
-scp ~/embedded/platform-seeedboards/builder/board_build/nrf/nrf54lm20a.cfg ~/embedded/toe-pedal/build/zephyr/zephyr.hex <user>@<pi>:xiao-swd/
+scp $SEEED_DIR/builder/board_build/nrf/nrf54lm20a.cfg build/zephyr/zephyr.hex <user>@<pi>:xiao-swd/
 ```
 
 ### Check the connection
@@ -137,8 +140,13 @@ Doesn't erase first, so the calibration and settings are kept.
 ```bash
 cd ~/xiao-swd && sudo env OPENOCD_INTERFACE=rpi4 openocd -s . -f nrf54lm20a.cfg \
     -c "nrf54lm20a.cpu configure -event examine-fail {echo LOCKED_NO_ERASE}" \
-    -c "init; halt; nrf54lm20a-load zephyr.hex; verify_image zephyr.hex; reset run; shutdown"
+    -c "init; halt; nrf54lm20a-load zephyr.hex" \
+    -c "mww 0x5004e008 1; sleep 10; mww 0x5004e500 0" \
+    -c "reset halt" -c "verify_image zephyr.hex" -c "reset run; shutdown"
 ```
+
+It must print `verified`. Keep the `mww` line: it stores the last bytes, which Seeed's load command leaves in the chip's
+write buffer and a restart would lose.
 
 ### Debug with GDB
 
@@ -158,7 +166,7 @@ cd ~/xiao-swd && sudo env OPENOCD_INTERFACE=rpi4 openocd -s . -f nrf54lm20a.cfg 
 3. In another Mac terminal, open the ELF from the **same build** that's on the board, using the Zephyr SDK's GDB:
 
    ```bash
-   arm-zephyr-eabi-gdb ~/embedded/toe-pedal/build/zephyr/zephyr.elf -ex "target extended-remote localhost:3333"
+   arm-zephyr-eabi-gdb build/zephyr/zephyr.elf -ex "target extended-remote localhost:3333"
    ```
 
 Useful GDB commands: `monitor halt`, `bt`, `info registers`, `break main`, `monitor reset halt`, `continue`. Bluetooth
@@ -176,16 +184,15 @@ cd ~/xiao-swd && sudo openocd -s . -f interface/rpi4.cfg -c "set CPUTAPID 0x0bc1
 ```
 
 ```bash
-cd ~/xiao-swd && cmp samd11-a.bin samd11-b.bin && ls -l samd11-*.bin && xxd samd11-a.bin | head
+cd ~/xiao-swd && cmp samd11-a.bin samd11-b.bin && ls -l samd11-*.bin && od -A x -t x1 -N 64 samd11-a.bin
 ```
 
 The files must be identical, 16384 bytes, and not all `00` or `ff`. Copy one somewhere safe. If the read fails, the
-chip may be read-protected. You then can't make a backup, and unlocking it erases it: **don't unlock it unless you have
-Seeed's original firmware from elsewhere.** The forum post above attaches a copy its author read from their own board; it's
-unofficial and untested here.
+chip may be read-protected. You then can't make a backup, and unlocking it erases it.
 
-Writing new SAMD11 firmware isn't covered here. It removes the onboard debugger and serial console unless the
-replacement provides them.
+This repository has [a copy of Seeed's original firmware](../usb-bridge/backup-stock-firmware/README.md) with steps to
+restore it. The forum post above attaches another one, which has different contents. To install the pedal's own firmware,
+which keeps the debugger and the console, see [USB MIDI](usb-midi.md).
 
 ## Troubleshooting
 
@@ -196,7 +203,7 @@ replacement provides them.
 | No DPIDR | Check XIAO power, GND, and that SWDIO and SWCLK aren't swapped. Repeat the continuity test |
 | Works only sometimes | Shorten the wires. Hold the SAMD11 in reset when working on the nRF54 |
 | The wrong chip answers | See step 4. Don't continue with the other chip's config |
-| USB console missing afterwards | Remove any `SAMD11_RESET` wire and power-cycle the board |
+| USB console missing afterwards | Remove any `RST2` wire and power-cycle the board |
 
 ## When finished
 

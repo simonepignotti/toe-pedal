@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 CC=${CC:-arm-zephyr-eabi-gcc}
-command -v "$CC" >/dev/null || { echo "$CC not found: source ../../matter-thread/env.sh, or set CC" >&2; exit 1; }
+command -v "$CC" >/dev/null || { echo "$CC not found: source env.sh (see docs/building.md), or set CC" >&2; exit 1; }
 TOOLS=${CC%gcc}
 mkdir -p build
 

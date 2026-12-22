@@ -173,7 +173,7 @@ static void test_identity(void)
 /* DEVICE and NAME messages put back together as the settings page does. */
 static void test_devices(void)
 {
-	static const char *const names[] = {"", "iPhone", "MacBook", "Simone\xe2\x80\x99s MacBook Pr\xc3\xb6", "abcdefghijklmnopqrstuvwxyzA"};
+	static const char *const names[] = {"", "iPhone", "MacBook", "Zo\xc3\xab\xe2\x80\x99s MacBook Pr\xc3\xb6", "abcdefghijklmnopqrstuvwxyzA"};
 	uint8_t buf[REMOTE_MSG_MAX];
 
 	for (unsigned int n = 0; n < sizeof(names) / sizeof(names[0]); n++) {

@@ -12,11 +12,17 @@ On the V1.0 board, the USB-C data lines go only to a small helper chip, a SAMD11
 connected. As shipped, the SAMD11 is a debugger and a serial port. The firmware in [usb-bridge](../usb-bridge) adds a
 MIDI port to those two:
 
-```
-nRF54 --serial line--> SAMD11 --USB--> computer
-                                         |- "Toe Pedal" MIDI port
-                                         |- serial console, as before
-                                         '- debugger, as before (flashing works the same way)
+```mermaid
+flowchart LR
+    N["nRF54LM20A<br/>pedal"] <-->|"serial line"| S["SAMD11<br/>USB chip"]
+    S <--> M["<b>'Toe Pedal' MIDI port (new)</b>"]
+    S <--> C["Serial console, as before"]
+    S <--> D["Debugger, as before:<br/>flashing works the same way"]
+    subgraph computer["Computer, over USB"]
+        M
+        C
+        D
+    end
 ```
 
 ## Switching between USB and Bluetooth
@@ -41,16 +47,18 @@ settings are stored in the pedal, so they're the same both ways.
 
 ### What can go wrong
 
-- Seeed's firmware is replaced. The one from board `2E2AFF93` is saved in
+- Seeed's firmware is replaced. The one from the author's board is saved in
   [usb-bridge/backup-stock-firmware](../usb-bridge/backup-stock-firmware/README.md). For any other board, **make your own
-  backup first** (step 3): it may have another version.
+  backup first** (step 3), because it may have another version.
 - If the new firmware doesn't work, you lose USB flashing and the serial console until it's fixed. Bluetooth and
   charging keep working, and the Pi can always flash either chip again.
 
-### 1. Build it (Mac)
+### 1. Build it
+
+With the tools from [Building and flashing](building.md):
 
 ```sh
-source ../matter-thread/env.sh
+source env.sh
 usb-bridge/build.sh
 ```
 

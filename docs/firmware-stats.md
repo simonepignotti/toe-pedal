@@ -86,12 +86,16 @@ Space, after a normal build:
 tools/stats.py size
 ```
 
-Load needs a firmware that measures run times, which adds 0.8 KB. Build it as in the README, but into another folder and
-with one more option, then flash it, measure, and flash the normal one again:
+Load needs a firmware that measures run times, which adds 0.8 KB. Build it as in [Building and flashing](building.md), but
+into another folder and with one more option. Flash it, measure, and flash the normal one again:
 
 ```sh
-west build ... -d $A/.cache/stats ... -DEXTRA_CONF_FILE=$A/tools/stats.conf
+A=$PWD
+(cd $NCS_DIR && west build -p -b $XIAO_BOARD -d $A/.cache/stats $A --no-sysbuild \
+    -- -DBOARD_ROOT=$SEEED_DIR/zephyr/nrf -DEXTRA_CONF_FILE=$A/tools/stats.conf)
+tools/flash.sh <board-serial> .cache/stats
 tools/stats.py load
+tools/flash.sh <board-serial>
 ```
 
 Stack use also works with the normal firmware: type `kernel thread list` on the serial console.

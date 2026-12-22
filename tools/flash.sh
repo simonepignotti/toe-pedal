@@ -1,14 +1,14 @@
 #!/bin/sh
 # Flashes a build of the pedal's firmware over USB and checks it after a restart:
 #
-#     source ../matter-thread/env.sh
+#     source env.sh
 #     tools/flash.sh <board serial> [build folder]
 #
 # Use this rather than Seeed's nrf54lm20a-load alone. The chip collects writes in a small buffer, and that command
 # never tells it to store the last one, so a restart loses up to a few dozen bytes of the program. Reading back
 # before the restart doesn't show it. Nothing is erased: calibration, settings and pairings stay.
 set -e
-[ -n "$1" ] || { sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2; }
+[ -n "$1" ] && [ -n "$SEEED_DIR" ] || { sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2; }
 serial=$1
 build=${2:-$(dirname "$0")/../build}
 hex=$(cd "$build/zephyr" && pwd)/zephyr.hex
