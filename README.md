@@ -182,13 +182,17 @@ A=$PWD
 (cd $NCS_DIR && west build -p -b $XIAO_BOARD -d $A/build $A --no-sysbuild \
     -- -DBOARD_ROOT=$SEEED_DIR/zephyr/nrf)
 
-openocd -f interface/cmsis-dap.cfg -c "adapter serial <board-serial>" \
-    -f $SEEED_DIR/builder/board_build/nrf/nrf54lm20a.cfg -c "adapter speed 4000" \
-    -c "init; halt; nrf54lm20a-load {$A/build/zephyr/zephyr.hex}; reset run; shutdown"
+tools/flash.sh <board-serial>
 ```
 
 Find the board serial in the USB descriptors (`ioreg -p IOUSB -l | grep "USB Serial"`); `nrfutil device list`
-doesn't see the board's CMSIS-DAP debugger. `nrf54lm20a-load` writes the image without erasing, so the
-calibration and paired computers in the storage partition survive a reflash. To wipe everything first, run
+doesn't see the board's CMSIS-DAP debugger. Flashing doesn't erase, so the calibration and
+paired devices survive.
+
+**Don't flash with Seeed's `nrf54lm20a-load` alone.** It leaves the last bytes in the chip's write buffer, and the restart
+loses them. The program can then crash, or go wrong in ways that are hard to explain, although reading it back before the
+restart looks fine. `tools/flash.sh` stores them and checks the program after the restart.
+
+To wipe everything first, run
 `-c "init; nrf54l_mass_erase; shutdown"` in a separate OpenOCD call. Seeed's config also mass-erases on its own when
 it finds the chip read-protected, as boards come from the factory.
