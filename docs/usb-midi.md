@@ -3,8 +3,8 @@
 The pedal can send MIDI over its USB cable as well as Bluetooth. It needs new firmware on the board's USB chip, which
 you flash once with a Raspberry Pi.
 
-**Status:** the pedal's side is tested on the board. The USB chip's firmware builds and its logic is tested on the Mac,
-but **it hasn't run on the chip yet**, and neither have the Raspberry Pi steps below.
+**Status:** flashed and tested on a board on 2026-12-22: USB MIDI both ways, the serial console, the debugger, and
+switching between USB and Bluetooth. Going back to Seeed's firmware from the backup hasn't been tried.
 
 ## Why the USB chip needs firmware
 
@@ -82,11 +82,11 @@ scp usb-bridge/rpi.cfg usb-bridge/build/usb-bridge.bin <user>@<pi>:usb-bridge/
 On the Pi, with OpenOCD installed (`sudo apt install openocd`):
 
 ```sh
-cd ~/usb-bridge && sudo openocd -f rpi.cfg -c "init; reset halt; at91samd bootloader; dump_image seeed-a.bin 0 0x4000; dump_image seeed-b.bin 0 0x4000; dump_image seeed-user-row.bin 0x804000 0x40; reset run; shutdown"
+cd ~/usb-bridge && sudo openocd -f rpi.cfg -c "init; reset halt" -c "at91samd bootloader" -c "dump_image seeed-a.bin 0 0x4000" -c "dump_image seeed-b.bin 0 0x4000" -c "dump_image seeed-user-row.bin 0x804000 0x40" -c "reset run; shutdown"
 ```
 
 ```sh
-cd ~/usb-bridge && cmp seeed-a.bin seeed-b.bin && ls -l seeed-*.bin && xxd seeed-a.bin | head -4
+cd ~/usb-bridge && cmp seeed-a.bin seeed-b.bin && ls -l seeed-*.bin && od -A x -t x1 -N 64 seeed-a.bin
 ```
 
 **Go on only if all of these are true:**
@@ -107,14 +107,16 @@ scp "<user>@<pi>:usb-bridge/seeed-*.bin" ~/Documents/
 ### 4. Flash
 
 ```sh
-cd ~/usb-bridge && sudo openocd -f rpi.cfg -c "init; reset halt; flash write_image erase usb-bridge.bin 0 bin; verify_image usb-bridge.bin 0 bin; reset run; shutdown"
+cd ~/usb-bridge && sudo openocd -f rpi.cfg -c "init; reset halt" -c "flash write_image erase usb-bridge.bin 0 bin" -c "verify_image usb-bridge.bin 0 bin" -c "reset run; shutdown"
 ```
 
-It must print `verified`. To go back to Seeed's firmware, run the same command with `seeed-a.bin`.
+It must print `verified`. Keep the separate `-c` parts: OpenOCD prints only the last result of each one. To go back to
+Seeed's firmware, run the same command with `seeed-a.bin`.
 
 ### 5. Check
 
-Unplug the XIAO, remove the wires, and plug it into the Mac:
+Unplug the XIAO, remove the wires, and plug it into the Mac. If nothing shows up, try another cable first: one without
+data lines looks just like firmware that doesn't start.
 
 1. "Toe Pedal" shows up in Audio MIDI Setup's MIDI Studio.
 2. `tools/console.py "pedal status"` says `USB MIDI: connected`.
