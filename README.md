@@ -77,7 +77,27 @@ If you can't reach a device that holds the pedal, plug the pedal into a computer
 Holding the on-board button 5 s disconnects and forgets all devices.
 
 **Reconnecting:** the pedal can't call a device, so the device has to connect. On macOS 27.2 a paired Mac didn't do so by
-itself after the pedal restarted; connect from Audio MIDI Setup.
+itself after the pedal restarted. Connect from Audio MIDI Setup, or with the small app below.
+
+### Reconnect the Mac with one click
+
+"Reconnect MIDI" connects every Bluetooth MIDI device the Mac knows that is switched on, shows a notification and quits.
+A device must have been connected once in Audio MIDI Setup.
+
+1. Build it, which needs Apple's command line tools, and put it in Applications:
+
+   ```sh
+   tools/reconnect-midi/build.sh
+   cp -R "tools/reconnect-midi/build/Reconnect MIDI.app" /Applications/
+   ```
+
+2. Open it once and allow Bluetooth. macOS asks again after each new build.
+3. In Shortcuts, make a shortcut with the action **Open App** and choose Reconnect MIDI. Give it a keyboard shortcut or put
+   it in the menu bar.
+
+It takes about 2 seconds, or 10 when a device isn't found. After switching the pedal off and on, wait about 5 seconds:
+until then the Mac still thinks it's connected. The app makes the same request as the Connect button in Audio MIDI Setup,
+which Apple doesn't document, so a macOS update could break it.
 
 With one device connected, a scanner may still see a Bluetooth device without a name. Paired devices need that to come
 back; everyone else is ignored by the radio.
