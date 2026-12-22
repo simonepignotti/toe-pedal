@@ -461,9 +461,36 @@ static void test_curve(void)
 	CHECK(abs(s.out - 32) <= 3, "curve 2.0 at halfway sends about 32, got %d", s.out);
 }
 
+/* Stored settings from earlier firmware: the calibration stays, and leftover padding doesn't become settings. */
+static void test_upgrade(void)
+{
+	for (int version = 1; version <= PEDAL_CFG_VERSION; version++) {
+		struct pedal_cfg cfg;
+
+		pedal_cfg_defaults(&cfg);
+		cfg.version = version;
+		cfg.cal_valid = true;
+		cfg.cal.rest.x = 0.5f;
+		cfg.swivel_dps = 130;
+		cfg.pickup_window = 25;
+		memset(&cfg.send_both, version < 3 ? 0xff : 1, 1);
+		CHECK(pedal_cfg_upgrade(&cfg) && cfg.version == PEDAL_CFG_VERSION, "version %d", version);
+		CHECK(cfg.cal_valid && cfg.cal.rest.x == 0.5f && cfg.swivel_dps == 130, "%d keeps settings", version);
+		CHECK(cfg.pickup_window == (version < 2 ? PEDAL_PICKUP_WINDOW_DEFAULT : 25), "%d pickup", version);
+		CHECK(cfg.send_both == (version >= 3), "%d send_both", version);
+	}
+
+	struct pedal_cfg cfg = {.version = PEDAL_CFG_VERSION + 1};
+
+	CHECK(!pedal_cfg_upgrade(&cfg), "newer version refused");
+	cfg.version = 0;
+	CHECK(!pedal_cfg_upgrade(&cfg), "version 0 refused");
+}
+
 int main(void)
 {
 	srand(1);
+	test_upgrade();
 	test_sweep(rot((struct vec3){0, 0, 1}, 0), "flat mount");
 	test_sweep(odd_mount(), "odd mount");
 	test_sweep(rot((struct vec3){1, 0, 0}, 1.5708f), "sideways mount");

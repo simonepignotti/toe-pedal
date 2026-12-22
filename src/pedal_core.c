@@ -26,7 +26,23 @@ void pedal_cfg_defaults(struct pedal_cfg *cfg)
 		.lookback_ms = 100,
 		.pickup = true,
 		.pickup_window = PEDAL_PICKUP_WINDOW_DEFAULT,
+		.send_both = false,
 	};
+}
+
+bool pedal_cfg_upgrade(struct pedal_cfg *cfg)
+{
+	if (cfg->version < 1 || cfg->version > PEDAL_CFG_VERSION) {
+		return false;
+	}
+	if (cfg->version < 2) {
+		cfg->pickup_window = PEDAL_PICKUP_WINDOW_DEFAULT;
+	}
+	if (cfg->version < 3) {
+		cfg->send_both = false;
+	}
+	cfg->version = PEDAL_CFG_VERSION;
+	return true;
 }
 
 static float clampf(float v, float lo, float hi)

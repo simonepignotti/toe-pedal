@@ -24,6 +24,7 @@ enum pedal_param {
 	PARAM_LOOKBACK,      /* ms */
 	PARAM_PICKUP,        /* 0 or 1 */
 	PARAM_PICKUP_WINDOW, /* steps */
+	PARAM_SEND_BOTH,     /* 0: USB first, else Bluetooth; 1: both at once */
 	PARAM_COUNT,
 };
 

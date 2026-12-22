@@ -117,6 +117,7 @@ fieldset:disabled { opacity: .5; }
       <h2>MIDI</h2>
       <div data-param="1"></div>
       <div data-param="0"></div>
+      <div data-param="12"></div>
     </section>
 
     <section>
@@ -205,6 +206,9 @@ const PARAMS = [
   { key: "swivel_look_back_ms", label: "Look back", unit: " ms", step: 5, note: () => "Freeze the value from this long before the swivel began." },
   { key: "pickup", label: "Wait for the foot", kind: "switch", note: v => v ? "The value holds until your foot reaches it." : "The value jumps to your foot." },
   { key: "pickup_within_steps", label: "Take over within", unit: " steps", note: () => "Larger is easier to pick up, with a bigger jump." },
+  { key: "send_to_usb_and_bluetooth", label: "Send to USB and Bluetooth at once", kind: "switch",
+    note: v => v ? "For two different devices. If both are the same computer, it gets every value twice."
+                 : "While a computer is on USB, Bluetooth gets no values." },
 ];
 const [CHANNEL, CC, DEAD_LO, DEAD_HI, CURVE, , , , SWIVEL_DPS] = PARAMS.keys();
 

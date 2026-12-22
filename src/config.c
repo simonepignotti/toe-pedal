@@ -23,21 +23,13 @@ static int cfg_set(const char *name, size_t len, settings_read_cb read_cb, void 
 		return -ENOENT;
 	}
 
-	/*
-	 * Fields are only ever added at the end, so an older, shorter record reads over the defaults.
-	 * Version 1 had no pickup_window; its record may still be full size because the field sits in
-	 * what used to be padding, so set it explicitly.
-	 */
+	/* Fields are only ever added at the end, so an older, shorter record reads over the defaults. */
 	pedal_cfg_defaults(&stored);
 	if (len > sizeof(stored) || read_cb(cb_arg, &stored, len) != (ssize_t)len) {
 		LOG_WRN("stored settings unreadable, using defaults");
 		return 0;
 	}
-	if (stored.version == 1) {
-		stored.pickup_window = PEDAL_PICKUP_WINDOW_DEFAULT;
-		stored.version = PEDAL_CFG_VERSION;
-	}
-	if (stored.version != PEDAL_CFG_VERSION) {
+	if (!pedal_cfg_upgrade(&stored)) {
 		LOG_WRN("stored settings are from another version, using defaults");
 		return 0;
 	}

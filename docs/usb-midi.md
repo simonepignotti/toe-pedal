@@ -31,10 +31,11 @@ settings are stored in the pedal, so they're the same both ways.
   Mappings go by channel and controller number, so one mapping covers both.
 - **A charger isn't a computer**, so charging doesn't stop Bluetooth. A cable to a computer does, even if you only
   meant to charge.
-- Values go one way at a time, so Ableton never gets them twice. Notes on channel 16 and the settings page work over
-  either connection.
+- Values go one way at a time, so Ableton never gets them twice. To play two different devices, one on USB and one on
+  Bluetooth, turn on **Send to USB and Bluetooth at once** on the settings page.
+- Notes on channel 16 and the settings page work over either connection.
 
-`pedal status` shows which one is in use.
+`pedal status` shows where values go.
 
 ## Flashing the USB chip
 

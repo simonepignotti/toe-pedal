@@ -51,6 +51,10 @@ part of soundcheck.
 back to Bluetooth, with the same calibration and settings. This needs a one-time change to the board's USB chip: see
 [docs/usb-midi.md](docs/usb-midi.md).
 
+**USB and Bluetooth at once:** for two different devices, such as a Mac on USB and an iPad on Bluetooth, turn on **Send to
+USB and Bluetooth at once** on the settings page. It's off by default and stays as you leave it. The pedal can't tell
+whether both are the same computer; if they are, turn it off, or that computer gets every value twice.
+
 ## Control from the Mac
 
 **From Ableton, or anything that sends MIDI:** the pedal listens for notes on **channel 16**.
@@ -107,6 +111,7 @@ battery attached it may read as charging or full, because the power chip can't t
 | `pedal swivel on`/`off`/`<100-1000>` | Swivel freeze on or off, or its speed threshold in deg/s |
 | `pedal lookback <0-300>` | Freeze the value from this many ms before the swivel began (default 100) |
 | `pedal pickup on`/`off`/`<1-40>` | Wait for the foot after unfreezing (default on), or how close it must get in steps (default 10) |
+| `pedal both on`/`off` | Send to USB and Bluetooth at once (default off: USB first) |
 | `pedal defaults` | Reset settings, keeping the calibration |
 | `pedal forget` | Forget paired computers |
 
@@ -121,7 +126,7 @@ battery attached it may read as charging or full, because the power chip can't t
 - `src/ble_midi.c`: the standard BLE-MIDI service. Asks for an 11.25-15 ms connection interval. At most two messages
   queue; when the link is busy the newest value replaces older unsent ones, so delay doesn't build up.
 - `src/usb_midi.c`: MIDI over the serial line to the USB chip, shared with the console. `usb-bridge/` is that chip's
-  firmware. `src/midi_out.c` picks USB or Bluetooth.
+  firmware. `src/midi_out.c` picks USB, Bluetooth or both.
 - `src/midi_rx.c`: parses MIDI from the host, including messages split over packets.
 - `src/remote_proto.c`, `src/remote.c`: the SysEx messages for the settings page, and the channel 16 notes. Controller
   values always go out before these.
@@ -130,10 +135,11 @@ battery attached it may read as charging or full, because the power chip can't t
 - `src/params.c`: the settings and their ranges, shared by the console and the settings page.
 - `src/shell.c`, `src/config.c`: console commands and stored settings.
 
-`tilt.c`, `pedal_core.c`, `midi_rx.c`, `params.c`, `remote_proto.c` and `battery_gauge.c` have no Zephyr dependencies.
+`tilt.c`, `pedal_core.c`, `midi_rx.c`, `midi_out.c`, `params.c`, `remote_proto.c` and `battery_gauge.c` have no Zephyr
+dependencies.
 `tests/host/run.sh` tests them on the Mac: the pedal logic against a simulated foot with the board at several mounting
-angles, the parser with split, malformed and random packets, the battery gauge, and the USB chip's MIDI conversion and
-descriptors.
+angles, the parser with split, malformed and random packets, the battery gauge, the choice between USB and
+Bluetooth, and the USB chip's MIDI conversion and descriptors.
 
 ## Build and flash
 

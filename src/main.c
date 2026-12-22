@@ -43,7 +43,6 @@ static struct pedal_core core;
 static struct cal_capture cap;
 static bool calibrating;
 static enum cal_result last_cal;
-static enum midi_route route;
 
 static atomic_t cal_request;
 static atomic_t freeze_request;
@@ -99,7 +98,7 @@ static void leds_update(uint32_t now)
 		} else if (core.picking_up) {
 			r = (now / 250) % 2;
 		}
-		b = route == MIDI_ROUTE_NONE && now % 2000 < 40;
+		b = midi_out_routes(cur.send_both) == MIDI_ROUTE_NONE && now % 2000 < 40;
 
 		struct battery_status battery;
 
@@ -273,7 +272,13 @@ int app_send_test(uint8_t value)
 	struct pedal_cfg c;
 
 	cfg_get(&c);
-	return midi_out_cc(c.channel, c.cc, value);
+
+	unsigned int routes = midi_out_routes(c.send_both);
+
+	if (routes == MIDI_ROUTE_NONE) {
+		return -ENOTCONN;
+	}
+	return midi_out_cc(routes, c.channel, c.cc, value) ? -EBUSY : 0;
 }
 
 int main(void)
@@ -300,7 +305,6 @@ int main(void)
 		}
 	}
 
-	int pending = -1;
 	uint32_t samples = 0;
 	uint32_t last_cycles = k_cycle_get_32();
 	uint32_t next_stream = 0;
@@ -348,26 +352,15 @@ int main(void)
 				yaw_peak_dps = core.yaw_dps;
 			}
 			if (value >= 0) {
-				pending = value;
+				midi_out_set_value((uint8_t)value);
 			}
 			print_events(events);
 		}
 
-		enum midi_route now_route = midi_out_route();
-
-		if (now_route != route) {
-			route = now_route;
-			if (core.out >= 0) {
-				pending = core.out; /* the new listener gets the current value right away */
-			}
-		}
-
-		if (pending >= 0 && midi_out_cc(cur.channel, cur.cc, (uint8_t)pending) != -EBUSY) {
-			pending = -1;
-		}
+		bool link_free = midi_out_poll(cur.send_both, cur.channel, cur.cc);
 
 		update_status(samples);
-		remote_poll(&cur, now, pending < 0);
+		remote_poll(&cur, now, link_free);
 		leds_update(now);
 		button_poll(now);
 

@@ -13,10 +13,10 @@
 #include "tilt.h"
 
 /*
- * Bump when struct pedal_cfg changes, and teach config.c to convert the previous version so stored
- * calibrations survive. Version 2 added pickup_window.
+ * Bump when struct pedal_cfg changes, and teach pedal_cfg_upgrade to convert the previous versions so
+ * stored calibrations survive. Version 2 added pickup_window, version 3 send_both.
  */
-#define PEDAL_CFG_VERSION 2
+#define PEDAL_CFG_VERSION 3
 #define PEDAL_PICKUP_WINDOW_DEFAULT 10
 
 struct pedal_cfg {
@@ -35,9 +35,15 @@ struct pedal_cfg {
 	uint16_t lookback_ms; /* the frozen value is the one this long before the gesture started */
 	bool pickup;          /* after unfreezing, hold until the foot reaches the frozen value */
 	uint8_t pickup_window; /* "reaches" means within this many steps, so up to this big a jump */
+	bool send_both;        /* values go to USB and Bluetooth at once, instead of USB first */
 };
 
 void pedal_cfg_defaults(struct pedal_cfg *cfg);
+/*
+ * Makes a stored record of an earlier version current. New fields sit in what used to be padding, so their
+ * stored bytes mean nothing and are set here. Returns false for a version this firmware doesn't know.
+ */
+bool pedal_cfg_upgrade(struct pedal_cfg *cfg);
 
 enum {
 	PEDAL_EV_FROZEN = 1 << 0,

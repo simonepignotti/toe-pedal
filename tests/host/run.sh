@@ -19,3 +19,6 @@ echo "usb:"
 usb=../../usb-bridge
 cc $cflags -I$usb/src -isystem $usb/free-dap/usb -o "$out" test_usb.c $usb/src/midi_events.c $usb/src/usb_descriptors.c $src/midi_rx.c
 "$out"
+echo "out:"
+cc $cflags -o "$out" test_out.c $src/midi_out.c
+"$out"

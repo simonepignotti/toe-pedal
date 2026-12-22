@@ -13,6 +13,7 @@ const struct param_range param_ranges[PARAM_COUNT] = {
 	[PARAM_LOOKBACK] = {0, 300},
 	[PARAM_PICKUP] = {0, 1},
 	[PARAM_PICKUP_WINDOW] = {1, 40},
+	[PARAM_SEND_BOTH] = {0, 1},
 };
 
 uint16_t param_get(const struct pedal_cfg *cfg, enum pedal_param id)
@@ -42,6 +43,8 @@ uint16_t param_get(const struct pedal_cfg *cfg, enum pedal_param id)
 		return cfg->pickup;
 	case PARAM_PICKUP_WINDOW:
 		return cfg->pickup_window;
+	case PARAM_SEND_BOTH:
+		return cfg->send_both;
 	case PARAM_COUNT:
 		break;
 	}
@@ -90,6 +93,9 @@ bool param_set(struct pedal_cfg *cfg, enum pedal_param id, uint16_t value)
 		break;
 	case PARAM_PICKUP_WINDOW:
 		cfg->pickup_window = value;
+		break;
+	case PARAM_SEND_BOTH:
+		cfg->send_both = value;
 		break;
 	case PARAM_COUNT:
 		break;

@@ -8,6 +8,7 @@
 #include "app.h"
 #include "battery.h"
 #include "ble_midi.h"
+#include "midi_out.h"
 #include "params.h"
 #include "usb_midi.h"
 
@@ -61,6 +62,12 @@ static void print_battery(const struct shell *sh)
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
+	static const char *const destinations[] = {
+		[MIDI_ROUTE_NONE] = "nobody",
+		[MIDI_ROUTE_BLUETOOTH] = "Bluetooth",
+		[MIDI_ROUTE_USB] = "USB",
+		[MIDI_ROUTE_USB | MIDI_ROUTE_BLUETOOTH] = "USB and Bluetooth",
+	};
 	struct app_status st;
 	struct pedal_cfg c;
 	struct ble_midi_status b;
@@ -92,7 +99,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	} else {
 		shell_print(sh, "pickup: off, unfreezing jumps to the foot");
 	}
-	shell_print(sh, "USB MIDI: %s", usb_midi_connected() ? "connected, values go here" : "not connected");
+	shell_print(sh, "values go to: %s (sending to both at once is %s)", destinations[midi_out_routes(c.send_both)],
+		    c.send_both ? "on" : "off");
+	shell_print(sh, "USB MIDI: %s", usb_midi_connected() ? "connected" : "not connected");
 	if (b.connected) {
 		shell_print(sh, "Bluetooth: connected, %s, interval %u.%02u ms, %s, %u sent, %u skipped",
 			    b.subscribed ? "listening" : "not listening yet", b.interval_us / 1000,
@@ -228,6 +237,18 @@ static int cmd_pickup(const struct shell *sh, size_t argc, char **argv)
 	return set_switch_or_value(sh, argv[1], PARAM_PICKUP, PARAM_PICKUP_WINDOW);
 }
 
+static int cmd_both(const struct shell *sh, size_t argc, char **argv)
+{
+	bool on;
+
+	if (!parse_on_off(sh, argv[1], &on)) {
+		return -EINVAL;
+	}
+	param_set(cfg_lock(), PARAM_SEND_BOTH, on);
+	cfg_unlock();
+	return 0;
+}
+
 static int cmd_defaults(const struct shell *sh, size_t argc, char **argv)
 {
 	params_reset(cfg_lock());
@@ -270,6 +291,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(pickup, NULL,
 		      "on|off|<1-40>: after unfreezing, wait until the foot is within this many steps.",
 		      cmd_pickup, 2, 0),
+	SHELL_CMD_ARG(both, NULL, "on|off: send to USB and Bluetooth at once, for two different devices.",
+		      cmd_both, 2, 0),
 	SHELL_CMD_ARG(defaults, NULL, "Reset settings, keeping the calibration.", cmd_defaults, 1, 0),
 	SHELL_CMD_ARG(forget, NULL, "Forget paired hosts (same as holding the button 5 s).",
 		      cmd_forget, 1, 0),
