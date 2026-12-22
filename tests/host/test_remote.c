@@ -138,10 +138,69 @@ static void test_decode(void)
 		      c.param == PARAM_SWIVEL_DPS && c.value == 300, "set");
 	CHECK(!remote_decode(set, sizeof(set) - 1, &c), "short set");
 	CHECK(remote_decode(cal, sizeof(cal), &c) && c.type == REMOTE_CALIBRATE, "calibrate");
+	const uint8_t all[] = {0x7d, 'T', 'P', REMOTE_DISCONNECT_ALL, 0};
+	const uint8_t forget[] = {0x7d, 'T', 'P', REMOTE_FORGET, 3, 0x12, 0x34};
+	const uint8_t bad_slot[] = {0x7d, 'T', 'P', REMOTE_DISCONNECT, HOST_SLOTS, 0, 1};
+
+	CHECK(remote_decode(all, 4, &c) && c.type == REMOTE_DISCONNECT_ALL, "disconnect all");
+	CHECK(!remote_decode(all, 5, &c), "disconnect all with extra data");
+	CHECK(remote_decode(forget, 7, &c) && c.type == REMOTE_FORGET && c.slot == 3 && c.tag == (0x12 << 7 | 0x34),
+	      "forget one");
+	CHECK(!remote_decode(forget, 4, &c), "forget without a device");
+	CHECK(!remote_decode(bad_slot, 7, &c), "no such slot");
 	CHECK(!remote_decode(cal, 3, &c), "no command");
 	CHECK(!remote_decode(other, sizeof(other), &c), "another maker's message");
 	CHECK(!remote_decode(bad_param, sizeof(bad_param), &c), "unknown parameter");
 	CHECK(!remote_decode(reply, sizeof(reply), &c), "own reply looped back");
+}
+
+static void test_identity(void)
+{
+	const uint8_t all[] = {0x7e, 0x7f, 6, 1}, zero[] = {0x7e, 0, 6, 1}, other[] = {0x7e, 5, 6, 1};
+	const uint8_t want[] = {0x7e, 0, 6, 2, 0x7d, 'T', 'P', 1, 0, REMOTE_PROTO_VERSION, 0, 0, REMOTE_OVER_USB};
+	uint8_t buf[REMOTE_MSG_MAX];
+	struct remote_cmd c;
+
+	CHECK(remote_is_identity_request(all, 4) && remote_is_identity_request(zero, 4), "asked");
+	CHECK(!remote_is_identity_request(other, 4), "another device asked");
+	CHECK(!remote_is_identity_request(all, 3), "cut short");
+	CHECK(!remote_decode(all, 4, &c), "not one of the pedal's own messages");
+	CHECK(remote_encode_identity(buf, REMOTE_OVER_USB) == sizeof(want) && memcmp(buf, want, sizeof(want)) == 0,
+	      "identity bytes");
+	CHECK(!remote_is_identity_request(buf, sizeof(want)), "own answer looped back");
+}
+
+/* DEVICE and NAME messages put back together as the settings page does. */
+static void test_devices(void)
+{
+	static const char *const names[] = {"", "iPhone", "MacBook", "Simone\xe2\x80\x99s MacBook Pr\xc3\xb6", "abcdefghijklmnopqrstuvwxyzA"};
+	uint8_t buf[REMOTE_MSG_MAX];
+
+	for (unsigned int n = 0; n < sizeof(names) / sizeof(names[0]); n++) {
+		struct host h = {.used = true, .paired = true, .connected = true, .addr = {1, 2, 3, 4, 5, 6, n}};
+		char got[64] = "";
+		int parts, at = 0;
+
+		CHECK(strlen(names[n]) < HOST_NAME_MAX, "test name fits");
+		strcpy(h.name, names[n]);
+		CHECK(remote_encode_device(buf, 9, &h, true) == 8 && buf[4] == 9 && buf[5] == 7, "device");
+		CHECK((buf[6] << 7 | buf[7]) == host_tag(&h), "tag");
+		parts = remote_name_parts(&h);
+		CHECK(parts * REMOTE_NAME_PART <= HOST_NAME_MAX, "parts");
+		for (int part = 0; part < parts; part++) {
+			CHECK(remote_encode_name(buf, 9, &h, part) == 14 && buf[4] == 9 && buf[5] == part, "name");
+			for (int i = 0; i < REMOTE_NAME_PART; i++) {
+				CHECK(!(buf[6] & 0x80) && !(buf[7 + i] & 0x80), "only 7-bit data");
+				got[at++] = buf[7 + i] | ((buf[6] >> i & 1) << 7);
+			}
+		}
+		CHECK(strcmp(got, names[n]) == 0, "name %u comes back", n);
+	}
+
+	const struct host empty = {0};
+
+	CHECK(remote_encode_device(buf, 0, &empty, false) == 8 && buf[5] == 0, "empty slot");
+	CHECK(remote_encode_visibility(buf, 2) == 5 && buf[3] == 0x46 && buf[4] == 2, "visibility");
 }
 
 static void test_params(void)
@@ -207,6 +266,8 @@ int main(void)
 	test_parser();
 	test_noise();
 	test_decode();
+	test_identity();
+	test_devices();
 	test_params();
 	test_encode();
 	return report();

@@ -7,6 +7,7 @@
 
 #include "app.h"
 #include "battery.h"
+#include "ble_hosts.h"
 #include "ble_midi.h"
 #include "midi_out.h"
 #include "params.h"
@@ -60,21 +61,54 @@ static void print_battery(const struct shell *sh)
 	}
 }
 
+static const char *destination(unsigned int routes)
+{
+	if (routes == MIDI_ROUTE_NONE) {
+		return "nobody";
+	}
+	if (routes == MIDI_ROUTE_USB) {
+		return "USB";
+	}
+	return routes & MIDI_ROUTE_USB ? "USB and Bluetooth" : "Bluetooth";
+}
+
+static void print_bluetooth(const struct shell *sh)
+{
+	static const char *const visibility[] = {
+		[BLE_CLOSED] = "nobody else can connect",
+		[BLE_PAIRED_ONLY] = "only paired devices can connect",
+		[BLE_OPEN] = "any device can connect",
+	};
+
+	shell_print(sh, "Bluetooth: %s", visibility[ble_hosts_visibility()]);
+	for (int slot = 0; slot < HOST_SLOTS; slot++) {
+		struct host h;
+		struct ble_midi_status b;
+
+		if (!ble_hosts_get(slot, &h)) {
+			continue;
+		}
+
+		const char *name = h.name[0] ? h.name : "(no name)";
+
+		if (!h.connected) {
+			shell_print(sh, "  %s: paired", name);
+			continue;
+		}
+		ble_midi_get_status(h.link, &b);
+		shell_print(sh, "  %s: connected, %s, %s, interval %u.%02u ms, %u sent, %u skipped", name,
+			    h.paired ? "paired" : "not paired", b.subscribed ? "listening" : "not listening yet",
+			    b.interval_us / 1000, (b.interval_us % 1000) / 10, b.sent, b.busy);
+	}
+}
+
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-	static const char *const destinations[] = {
-		[MIDI_ROUTE_NONE] = "nobody",
-		[MIDI_ROUTE_BLUETOOTH] = "Bluetooth",
-		[MIDI_ROUTE_USB] = "USB",
-		[MIDI_ROUTE_USB | MIDI_ROUTE_BLUETOOTH] = "USB and Bluetooth",
-	};
 	struct app_status st;
 	struct pedal_cfg c;
-	struct ble_midi_status b;
 
 	app_get_status(&st);
 	cfg_get(&c);
-	ble_midi_get_status(&b);
 
 	if (st.calibrating) {
 		shell_print(sh, "calibrating");
@@ -99,17 +133,10 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	} else {
 		shell_print(sh, "pickup: off, unfreezing jumps to the foot");
 	}
-	shell_print(sh, "values go to: %s (sending to both at once is %s)", destinations[midi_out_routes(c.send_both)],
+	shell_print(sh, "values go to: %s (sending to both at once is %s)", destination(midi_out_routes(c.send_both)),
 		    c.send_both ? "on" : "off");
 	shell_print(sh, "USB MIDI: %s", usb_midi_connected() ? "connected" : "not connected");
-	if (b.connected) {
-		shell_print(sh, "Bluetooth: connected, %s, interval %u.%02u ms, %s, %u sent, %u skipped",
-			    b.subscribed ? "listening" : "not listening yet", b.interval_us / 1000,
-			    (b.interval_us % 1000) / 10, b.encrypted ? "paired" : "not paired", b.sent,
-			    b.busy);
-	} else {
-		shell_print(sh, "Bluetooth: advertising, not connected");
-	}
+	print_bluetooth(sh);
 	print_battery(sh);
 	shell_print(sh, "IMU: %u samples, %u interrupts", st.samples, st.irqs);
 	return 0;
@@ -257,9 +284,15 @@ static int cmd_defaults(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static int cmd_open(const struct shell *sh, size_t argc, char **argv)
+{
+	ble_hosts_open();
+	return 0;
+}
+
 static int cmd_forget(const struct shell *sh, size_t argc, char **argv)
 {
-	ble_midi_forget_hosts();
+	ble_hosts_forget_all();
 	return 0;
 }
 
@@ -294,7 +327,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(both, NULL, "on|off: send to USB and Bluetooth at once, for two different devices.",
 		      cmd_both, 2, 0),
 	SHELL_CMD_ARG(defaults, NULL, "Reset settings, keeping the calibration.", cmd_defaults, 1, 0),
-	SHELL_CMD_ARG(forget, NULL, "Forget paired hosts (same as holding the button 5 s).",
+	SHELL_CMD_ARG(open, NULL, "Let new Bluetooth devices find the pedal for two minutes.", cmd_open, 1, 0),
+	SHELL_CMD_ARG(forget, NULL, "Forget all paired devices (same as holding the button 5 s).",
 		      cmd_forget, 1, 0),
 	SHELL_SUBCMD_SET_END);
 

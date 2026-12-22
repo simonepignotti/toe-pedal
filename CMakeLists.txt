@@ -8,6 +8,8 @@ target_sources(app PRIVATE
 	src/battery.c
 	src/battery_gauge.c
 	src/ble_midi.c
+	src/ble_hosts.c
+	src/host_table.c
 	src/midi_out.c
 	src/midi_rx.c
 	src/params.c

@@ -13,7 +13,7 @@ board's USB chip has the pedal's firmware ([docs/usb-midi.md](docs/usb-midi.md))
 | Swivel the toes sideways and back, quickly | Freeze the value. Then you can move freely, step, or stand on that foot |
 | Swivel again | Unfreeze. With pickup on, the value holds until your foot gets within 10 steps of the frozen value (or passes it), so any jump is small |
 | Press the on-board button | Calibrate |
-| Hold the on-board button 5 s | Forget paired computers |
+| Hold the on-board button 5 s | Disconnect and forget all Bluetooth devices |
 
 The swivel rotates the foot about the vertical, which doesn't change the pitch the pedal measures, so the gesture
 itself doesn't move the value. The outward flick must be faster than the swivel threshold (250 deg/s by default) and
@@ -55,6 +55,33 @@ back to Bluetooth, with the same calibration and settings. This needs a one-time
 USB and Bluetooth at once** on the settings page. It's off by default and stays as you leave it. The pedal can't tell
 whether both are the same computer; if they are, turn it off, or that computer gets every value twice.
 
+## Several Bluetooth devices
+
+The pedal asks each device to pair, remembers up to eight, and connects to two at once. Both get the same values. A
+device that declines pairing can still be used.
+
+| Connected | Who can connect |
+|---|---|
+| None | Any device |
+| One | Paired devices only, unless you press **Make visible to new devices** on the settings page (2 minutes) |
+| Two | Nobody |
+
+The settings page lists the paired and connected devices by name:
+
+- **Disconnect** and **Disconnect all** keep the pairing.
+- **Forget** also removes the pairing from the pedal. To pair that device again, first remove "Toe Pedal" from its own
+  Bluetooth settings.
+- A ninth pairing replaces the device that hasn't connected for the longest time.
+
+If you can't reach a device that holds the pedal, plug the pedal into a computer and disconnect it from the page there.
+Holding the on-board button 5 s disconnects and forgets all devices.
+
+**Reconnecting:** the pedal can't call a device, so the device has to connect. On macOS 27.2 a paired Mac didn't do so by
+itself after the pedal restarted; connect from Audio MIDI Setup.
+
+With one device connected, a scanner may still see a Bluetooth device without a name. Paired devices need that to come
+back; everyone else is ignored by the radio.
+
 ## Control from the Mac
 
 **From Ableton, or anything that sends MIDI:** the pedal listens for notes on **channel 16**.
@@ -76,8 +103,10 @@ the last change. Safari can't run it because it has no Web MIDI. The page only a
 nothing, and settings missing from the file stay as they are. The calibration isn't in the backup, since it belongs to
 how the board sits on the shoe.
 
-The pedal doesn't ask for pairing, so whichever computer is connected can change its settings. It accepts one
-connection at a time.
+**How the page finds the pedal:** it sends MIDI devices the standard Identity Request, and the pedal answers with its
+maker, family and model, and whether the answer went out over USB or Bluetooth. Port names don't matter, so it works
+whatever the system or you call the pedal. Ports with "Toe Pedal" in the name are asked first, only to be quicker. Other
+devices get nothing but that question.
 
 The messages behind the page are described in `src/remote_proto.h`.
 
@@ -113,7 +142,8 @@ battery attached it may read as charging or full, because the power chip can't t
 | `pedal pickup on`/`off`/`<1-40>` | Wait for the foot after unfreezing (default on), or how close it must get in steps (default 10) |
 | `pedal both on`/`off` | Send to USB and Bluetooth at once (default off: USB first) |
 | `pedal defaults` | Reset settings, keeping the calibration |
-| `pedal forget` | Forget paired computers |
+| `pedal open` | Let new Bluetooth devices find the pedal for 2 minutes |
+| `pedal forget` | Disconnect and forget all Bluetooth devices |
 
 ## How it works
 
@@ -124,7 +154,8 @@ battery attached it may read as charging or full, because the power chip can't t
 - `src/pedal_core.c`: dead zones, curve, smoothing, a hysteresis of 0.75 steps so a still foot sends nothing, the
   swivel gesture, freeze with lookback, pickup, and the calibration capture.
 - `src/ble_midi.c`: the standard BLE-MIDI service. Asks for an 11.25-15 ms connection interval. At most two messages
-  queue; when the link is busy the newest value replaces older unsent ones, so delay doesn't build up.
+  queue on each connection; when it's busy the newest value replaces older unsent ones, so delay doesn't build up.
+- `src/ble_hosts.c`: pairing, who can connect, and the devices' names. `src/host_table.c` keeps the list.
 - `src/usb_midi.c`: MIDI over the serial line to the USB chip, shared with the console. `usb-bridge/` is that chip's
   firmware. `src/midi_out.c` picks USB, Bluetooth or both.
 - `src/midi_rx.c`: parses MIDI from the host, including messages split over packets.
@@ -135,11 +166,11 @@ battery attached it may read as charging or full, because the power chip can't t
 - `src/params.c`: the settings and their ranges, shared by the console and the settings page.
 - `src/shell.c`, `src/config.c`: console commands and stored settings.
 
-`tilt.c`, `pedal_core.c`, `midi_rx.c`, `midi_out.c`, `params.c`, `remote_proto.c` and `battery_gauge.c` have no Zephyr
-dependencies.
+`tilt.c`, `pedal_core.c`, `midi_rx.c`, `midi_out.c`, `params.c`, `remote_proto.c`, `host_table.c` and `battery_gauge.c` have
+no Zephyr dependencies.
 `tests/host/run.sh` tests them on the Mac: the pedal logic against a simulated foot with the board at several mounting
 angles, the parser with split, malformed and random packets, the battery gauge, the choice between USB and
-Bluetooth, and the USB chip's MIDI conversion and descriptors.
+Bluetooth, the list of Bluetooth devices, and the USB chip's MIDI conversion and descriptors.
 
 ## Build and flash
 

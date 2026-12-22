@@ -13,8 +13,8 @@ unsigned int midi_out_routes(bool send_both)
 {
 	unsigned int routes = usb_midi_connected() ? MIDI_ROUTE_USB : MIDI_ROUTE_NONE;
 
-	if ((send_both || routes == MIDI_ROUTE_NONE) && ble_midi_listening()) {
-		routes |= MIDI_ROUTE_BLUETOOTH;
+	if (send_both || routes == MIDI_ROUTE_NONE) {
+		routes |= ble_midi_listening() << 1;
 	}
 	return routes;
 }
@@ -47,20 +47,23 @@ unsigned int midi_out_cc(unsigned int routes, uint8_t channel, uint8_t cc, uint8
 	if ((routes & MIDI_ROUTE_USB) && usb_midi_send_cc(channel, cc, value) == -EBUSY) {
 		busy |= MIDI_ROUTE_USB;
 	}
-	if ((routes & MIDI_ROUTE_BLUETOOTH) && ble_midi_send_cc(channel, cc, value) == -EBUSY) {
-		busy |= MIDI_ROUTE_BLUETOOTH;
+	for (int i = 0; i < BLE_MIDI_LINKS; i++) {
+		if ((routes & MIDI_ROUTE_BLUETOOTH(i)) && ble_midi_send_cc(i, channel, cc, value) == -EBUSY) {
+			busy |= MIDI_ROUTE_BLUETOOTH(i);
+		}
 	}
 	return busy;
 }
 
-int midi_out_sysex(enum midi_route route, const uint8_t *data, size_t len)
+int midi_out_sysex(unsigned int route, const uint8_t *data, size_t len)
 {
-	switch (route) {
-	case MIDI_ROUTE_USB:
+	if (route == MIDI_ROUTE_USB) {
 		return usb_midi_send_sysex(data, len);
-	case MIDI_ROUTE_BLUETOOTH:
-		return ble_midi_send_sysex(data, len);
-	default:
-		return -ENOTCONN;
 	}
+	for (int i = 0; i < BLE_MIDI_LINKS; i++) {
+		if (route == MIDI_ROUTE_BLUETOOTH(i)) {
+			return ble_midi_send_sysex(i, data, len);
+		}
+	}
+	return -ENOTCONN;
 }

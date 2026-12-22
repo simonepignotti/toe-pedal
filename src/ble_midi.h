@@ -8,6 +8,9 @@
 
 #include "midi_rx.h"
 
+#define BLE_MIDI_LINKS 2 /* connections at once; must equal CONFIG_BT_MAX_CONN */
+#define BLE_MIDI_SERVICE_UUID BT_UUID_128_ENCODE(0x03b80e5a, 0xede8, 0x4b33, 0xa751, 0x6ce34ec4c700)
+
 struct ble_midi_status {
 	bool connected;
 	bool subscribed; /* the host enabled notifications: messages can go out */
@@ -18,13 +21,13 @@ struct ble_midi_status {
 };
 
 /*
- * Enables Bluetooth, loads settings (bonds and the app's own) and starts advertising. MIDI from the host
- * goes to the handlers, in the Bluetooth thread.
+ * Enables Bluetooth, loads settings (pairings and the app's own) and starts advertising. MIDI from the host
+ * on link i goes to handlers[i], in the Bluetooth thread.
  */
-int ble_midi_init(const struct midi_rx_handlers *handlers);
+int ble_midi_init(const struct midi_rx_handlers *const handlers[BLE_MIDI_LINKS]);
 
 /* Returns 0, -ENOTCONN when nobody is listening, or -EBUSY when the link is still sending earlier ones. */
-int ble_midi_send_cc(uint8_t channel, uint8_t cc, uint8_t value);
+int ble_midi_send_cc(int link, uint8_t channel, uint8_t cc, uint8_t value);
 
 #define BLE_MIDI_SYSEX_MAX 15 /* what fits in one packet on any link */
 
@@ -32,14 +35,11 @@ int ble_midi_send_cc(uint8_t channel, uint8_t cc, uint8_t value);
  * Sends a SysEx message, given without its F0 and F7. Returns the same as ble_midi_send_cc, but is busy
  * while anything is queued, which leaves room for controller values.
  */
-int ble_midi_send_sysex(const uint8_t *data, size_t len);
+int ble_midi_send_sysex(int link, const uint8_t *data, size_t len);
 
-/* A host is connected and wants MIDI. */
-bool ble_midi_listening(void);
+/* The links with a host that wants MIDI, as bits. */
+unsigned int ble_midi_listening(void);
 
-void ble_midi_get_status(struct ble_midi_status *out);
-
-/* Removes all bonds, disconnects and advertises again. */
-void ble_midi_forget_hosts(void);
+void ble_midi_get_status(int link, struct ble_midi_status *out);
 
 #endif

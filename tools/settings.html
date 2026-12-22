@@ -38,6 +38,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #link { color: var(--muted); }
+#bluetooth { margin: 0 0 4px; font-weight: 600; }
+#devices { list-style: none; margin: 12px 0 0; padding: 0; }
+#devices li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+#devices div { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
 #value { font-size: 56px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 3ch; }
 .live { display: flex; align-items: center; gap: 20px; }
 .live > div { flex: 1; }
@@ -121,6 +125,17 @@ fieldset:disabled { opacity: .5; }
     </section>
 
     <section>
+      <h2>Bluetooth</h2>
+      <p id="bluetooth" role="status">–</p>
+      <p class="note" id="visibility"></p>
+      <ul id="devices"></ul>
+      <div class="actions">
+        <button id="open">Make visible to new devices</button>
+        <button id="disconnect">Disconnect all</button>
+      </div>
+    </section>
+
+    <section>
       <h2>Response</h2>
       <div class="response">
         <div>
@@ -181,11 +196,17 @@ fieldset:disabled { opacity: .5; }
 const PROTOCOL = 1;
 const PREFIX = [0x7d, 0x54, 0x50];
 const GET = 1, SET = 2, CALIBRATE = 3, WATCH = 4, FREEZE = 5, DEFAULTS = 6;
-const INFO = 0x40, PARAM = 0x41, STATUS = 0x42, BATTERY = 0x43;
+const DISCONNECT_ALL = 7, DISCONNECT = 8, FORGET = 9, OPEN = 10;
+const OVER_BLUETOOTH = 1, OVER_USB = 2; // how the pedal says its answer went out
+const INFO = 0x40, PARAM = 0x41, STATUS = 0x42, BATTERY = 0x43, DEVICE = 0x44, NAME = 0x45, VISIBILITY = 0x46;
 const READY = 1, CALIBRATING = 2, CAL_UP = 4, FROZEN = 8, PICKING_UP = 16;
+const PAIRED = 1, CONNECTED = 2, ASKING = 4; // flags of a Bluetooth device
+const CLOSED = 0, PAIRED_ONLY = 1, VISIBLE = 2; // who can connect over Bluetooth
+const MAX_CONNECTED = 2;
 const CAL_OK = 1;
 const POWER = ["No reading from the pedal", "On battery", "Charging", "Full, on USB power", "On USB power, but not charging"];
 const LOW_BATTERY = 20; // %, where the pedal's yellow LED starts
+const DISCONNECT_MS = 6000; // the pedal can take 4 s to give up on a device that doesn't answer
 const SWIVEL_SCALE = 1000; // deg/s at the right end of the swivel bar
 
 const CC_NAMES = { 1: "Mod wheel", 2: "Breath", 4: "Foot", 7: "Volume", 10: "Pan", 11: "Expression",
@@ -214,7 +235,7 @@ const [CHANNEL, CC, DEAD_LO, DEAD_HI, CURVE, , , , SWIVEL_DPS] = PARAMS.keys();
 
 const $ = id => document.getElementById(id);
 const values = [];
-let midi, input, output;
+let midi, input, output, connection;
 let lastStatus = 0, calSeen = false, watchedSince = 0;
 let swivelPeak = 0, swivelPeakAt = 0;
 
@@ -264,6 +285,13 @@ function onMessage(event) {
     });
   } else if (d[4] === BATTERY) {
     showBattery(body[0], body[1], get14(body, 2) / 1000);
+  } else if (d[4] === DEVICE) {
+    showDevice(body[0], body[1], get14(body, 2));
+  } else if (d[4] === NAME) {
+    showDeviceName(body[0], body[1], body[2], body.slice(3));
+  } else if (d[4] === VISIBILITY) {
+    visibility = body[0];
+    drawBluetooth();
   }
 }
 
@@ -339,7 +367,7 @@ function drawCurve() {
 
 function showStatus(s) {
   lastStatus = performance.now();
-  setLink(`Connected over ${isBluetooth(output) ? "Bluetooth" : "USB"}`);
+  setLink(`Connected over ${connection === OVER_BLUETOOTH ? "Bluetooth" : "USB"}`);
   $("controls").disabled = false;
 
   const calibrating = s.flags & CALIBRATING, ready = s.flags & READY;
@@ -416,9 +444,112 @@ function showBattery(state, percent, volts) {
   $("volts").textContent = known ? `Estimated from ${volts.toFixed(2)} V.${state === 2 ? " Reads a little high while charging." : ""}` : "";
 }
 
+/* ---- Bluetooth devices ---- */
+
+// By the pedal's slot: { flags, tag, name, bytes, leavingAt }. The tag goes back with each request, so it can't
+// hit another device that got the slot meanwhile.
+const devices = new Map();
+let visibility = CLOSED;
+
+function showDevice(slot, flags, tag) {
+  const old = devices.get(slot);
+  if (!flags) devices.delete(slot);
+  else if (old?.tag === tag) {
+    old.flags = flags;
+    if (!(flags & CONNECTED)) old.leavingAt = undefined;
+  } else devices.set(slot, { flags, tag, name: "", bytes: [] });
+  drawBluetooth();
+}
+
+function showDeviceName(slot, part, bits, chars) {
+  const device = devices.get(slot);
+  if (!device) return;
+  if (part === 0) device.bytes = [];
+  chars.forEach((c, i) => device.bytes.push(c | (bits >> i & 1) << 7));
+  const end = device.bytes.indexOf(0);
+  if (end < 0) return; // more to come
+  device.name = new TextDecoder().decode(Uint8Array.from(device.bytes.slice(0, end))).replace(/\ufffd+$/, ""); // cut short
+  drawBluetooth();
+}
+
+const deviceName = device => device.name || "Unnamed device";
+
+function disconnecting(device) {
+  device.leavingAt = performance.now();
+  setTimeout(drawBluetooth, DISCONNECT_MS + 100); // if it's still there then, or back already
+}
+
+function drawBluetooth() {
+  const list = [...devices].sort(([, a], [, b]) => (b.flags & CONNECTED) - (a.flags & CONNECTED));
+  const count = list.filter(([, d]) => d.flags & CONNECTED).length;
+  say($("bluetooth"), count ? `${count} of ${MAX_CONNECTED} devices connected` : "No device connected");
+  say($("visibility"), count >= MAX_CONNECTED ? "Disconnect one to let another connect."
+    : visibility === VISIBLE && count ? "Visible to new devices for up to 2 minutes."
+    : visibility === VISIBLE ? "Visible to any device."
+    : visibility === PAIRED_ONLY ? "Only paired devices can connect." : "New devices can't see the pedal.");
+  $("open").disabled = visibility === VISIBLE || count >= MAX_CONNECTED;
+  $("disconnect").disabled = !count;
+
+  const drawn = JSON.stringify(list.map(([slot, d]) => [slot, d.tag, d.flags, d.name, isLeaving(d)]));
+  if ($("devices").dataset.drawn === drawn) return; // keeps the focus on a button
+  $("devices").dataset.drawn = drawn;
+  $("devices").replaceChildren(...list.map(([slot, d]) => {
+    const li = document.createElement("li"), text = document.createElement("div");
+    const name = document.createElement("strong"), state = document.createElement("p");
+    name.textContent = deviceName(d);
+    state.className = "note";
+    state.textContent = isLeaving(d) ? "Disconnecting…"
+      : [d.flags & CONNECTED ? (d.flags & ASKING ? "Connected, this page uses it" : "Connected") : "Not connected",
+         d.flags & PAIRED ? "paired" : "not paired"].join(", ");
+    text.append(name, state);
+    li.append(text);
+    const button = (label, action) => {
+      const el = document.createElement("button");
+      el.textContent = label;
+      el.setAttribute("aria-label", `${label} ${deviceName(d)}`);
+      el.disabled = isLeaving(d);
+      el.onclick = action;
+      li.append(el);
+    };
+    if (d.flags & CONNECTED) button("Disconnect", () => {
+      if (!confirmLosingPage(`Disconnect ${deviceName(d)}?`, [d])) return;
+      disconnecting(d);
+      send(DISCONNECT, slot, d.tag >> 7, d.tag & 127);
+      drawBluetooth();
+    });
+    if (d.flags & PAIRED) button("Forget", () => {
+      const again = ` To pair it again, first remove "${DEVICE_NAME}" from its Bluetooth settings too.`;
+      if (!confirm(`Forget ${deviceName(d)}?${again}${losesPage([d])}`)) return;
+      if (d.flags & CONNECTED) disconnecting(d);
+      send(FORGET, slot, d.tag >> 7, d.tag & 127);
+      drawBluetooth();
+    });
+    return li;
+  }));
+}
+
+const isLeaving = d => !!(d.flags & CONNECTED) && performance.now() - (d.leavingAt ?? -1e9) < DISCONNECT_MS;
+
+const losesPage = list => list.some(d => d.flags & ASKING)
+  ? " This page uses that connection, so it will stop until you connect again." : "";
+
+// Disconnecting is easy to undo, so it only asks when this page would lose the pedal.
+function confirmLosingPage(question, list) {
+  const loses = losesPage(list);
+  return !loses || confirm(question + loses);
+}
+
+function disconnectAll() {
+  const list = [...devices.values()].filter(d => d.flags & CONNECTED);
+  if (!confirmLosingPage("Disconnect all devices?", list)) return;
+  list.forEach(disconnecting);
+  send(DISCONNECT_ALL);
+  drawBluetooth();
+}
+
 /* ---- Backup files ---- */
 
-const DEVICE = "Toe Pedal";
+const DEVICE_NAME = "Toe Pedal";
 let restoring = null;   // [id, value] pairs shown in the preview
 let unconfirmed = null; // Map of what was sent and the pedal hasn't answered yet
 let confirmTimer = 0;
@@ -428,7 +559,7 @@ function backupText(date) {
   PARAMS.forEach((p, id) => {
     settings[p.key] = p.kind === "switch" ? !!values[id] : values[id] / (p.scale || 1);
   });
-  return JSON.stringify({ device: DEVICE, saved: date.toLocaleString("sv-SE"), settings }, null, 2) + "\n";
+  return JSON.stringify({ device: DEVICE_NAME, saved: date.toLocaleString("sv-SE"), settings }, null, 2) + "\n";
 }
 
 // Returns {values: Map, ignored: [names]}, or throws an Error whose message lists everything wrong.
@@ -439,7 +570,7 @@ function parseBackup(text) {
   } catch (err) {
     throw new Error(`The file isn't valid JSON: ${err.message}`);
   }
-  if (data?.device !== DEVICE || typeof data.settings !== "object" || !data.settings || Array.isArray(data.settings)) {
+  if (data?.device !== DEVICE_NAME || typeof data.settings !== "object" || !data.settings || Array.isArray(data.settings)) {
     throw new Error("The file isn't a Toe Pedal backup.");
   }
   const found = new Map(), ignored = [], problems = [];
@@ -553,32 +684,131 @@ function setLink(text) {
   say($("link"), text);
 }
 
-const isBluetooth = port => /bluetooth/i.test(port.name);
+// The pedal is found with the standard MIDI Identity Request, not by the name of its ports, which each system
+// makes up differently. Its answer also says whether it went out over USB or Bluetooth.
+const IDENTITY_REQUEST = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
+const IDENTITY = [0xf0, 0x7e, null, 0x06, 0x02, ...PREFIX]; // null: any device number
+const ANSWER_MS = 400, RETRY_MS = 1000, TRIES = 3; // a pedal just plugged in needs a moment before it answers
 
-function findPorts() {
-  // With the cable in, the pedal shows up twice. It sends its values over USB then, so USB goes first.
-  const pick = ports => [...ports.values()]
-    .filter(p => p.state === "connected" && /toe pedal/i.test(`${p.manufacturer} ${p.name}`))
-    .sort((a, b) => isBluetooth(a) - isBluetooth(b))[0];
-  const nextIn = pick(midi.inputs), nextOut = pick(midi.outputs);
-  if (nextIn?.id === input?.id && nextOut?.id === output?.id) return;
-  if (input) input.onmidimessage = null;
-  input = nextIn;
-  output = nextOut;
-  lastStatus = 0;
-  if (input && output) {
-    input.onmidimessage = onMessage;
-    watchedSince = performance.now();
-    setLink("Found the pedal, reading its settings…");
-    send(GET);
-    send(WATCH);
-  } else {
-    $("controls").disabled = true;
-    setLink("Pedal not found. Plug it in, or connect it in Audio MIDI Setup, under Bluetooth.");
+const found = new Map(); // the pedal's connections, by output id: { input, output, connection }
+const asked = new Map(); // outputs that were tried, by id: { times, at }
+let portIds = "", scanning = false;
+
+const connected = ports => [...ports.values()].filter(p => p.state === "connected");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The connection from the pedal's identity, or undefined for any other message.
+function readIdentity(d) {
+  return d.length === 15 && IDENTITY.every((b, i) => b === null || d[i] === b) ? d[13] : undefined;
+}
+
+const timesAsked = out => asked.get(out.id)?.times ?? 0;
+
+// Asks one output and waits for the answer on any input, since nothing else says which input belongs to it.
+async function ask(out) {
+  asked.set(out.id, { times: timesAsked(out) + 1, at: performance.now() });
+  const taken = new Set([...found.values()].map(f => f.input.id));
+  const inputs = connected(midi.inputs).filter(p => !taken.has(p.id));
+  let done;
+  const answer = new Promise(resolve => done = resolve);
+  const listeners = inputs.map(p => event => {
+    const over = readIdentity(event.data);
+    if (over !== undefined) done({ input: p, output: out, connection: over });
+  });
+  inputs.forEach((p, i) => p.addEventListener("midimessage", listeners[i]));
+  await Promise.allSettled(inputs.map(p => p.open())); // one used by another program may refuse
+  const timer = setTimeout(done, ANSWER_MS);
+  try {
+    out.send(IDENTITY_REQUEST);
+  } catch (err) {
+    done();
+  }
+  const pedal = await answer;
+  clearTimeout(timer);
+  inputs.forEach((p, i) => {
+    p.removeEventListener("midimessage", listeners[i]);
+    if (p !== pedal?.input) p.close();
+  });
+  if (pedal && out.state === "connected") found.set(out.id, pedal);
+  else if (output !== out && !found.has(out.id)) out.close();
+}
+
+const overUsb = () => [...found.values()].find(f => f.connection === OVER_USB);
+
+// New ports first, then likely names, only so that other devices usually needn't be asked.
+const unanswered = () => connected(midi.outputs)
+  .filter(p => !found.has(p.id) && timesAsked(p) < TRIES)
+  .sort((a, b) => timesAsked(a) - timesAsked(b) || /toe pedal/i.test(b.name) - /toe pedal/i.test(a.name));
+
+async function scan() {
+  if (scanning) return; // the loop picks up ports that appear meanwhile
+  scanning = true;
+  $("connect").hidden = true;
+  if (!output) setLink("Looking for the pedal…");
+  while (!overUsb() && unanswered().length) {
+    const out = unanswered()[0];
+    if (performance.now() - (asked.get(out.id)?.at ?? -1e9) < RETRY_MS) {
+      await sleep(50); // a new port may appear meanwhile
+      continue;
+    }
+    await ask(out);
+    usePedal();
+  }
+  scanning = false;
+  if (!output) {
+    setLink("Pedal not found. Plug it in or connect it over Bluetooth (on a Mac, in Audio MIDI Setup). It also needs its latest firmware.");
+    $("connect").textContent = "Search again";
+    $("connect").hidden = false;
   }
 }
 
+function scanAgain() {
+  asked.clear();
+  scan();
+}
+
+// Uses the best connection found. With the cable in there may be two; the pedal sends its values over USB then.
+function usePedal() {
+  const next = overUsb() ?? [...found.values()][0];
+  if (next?.output === output && next?.input === input) return;
+  if (input) input.onmidimessage = null;
+  ({ input, output, connection } = next ?? {});
+  lastStatus = 0;
+  devices.clear();
+  drawBluetooth();
+  if (!next) {
+    $("controls").disabled = true;
+    setLink("Looking for the pedal…");
+    return;
+  }
+  input.onmidimessage = onMessage;
+  watchedSince = performance.now();
+  setLink("Found the pedal, reading its settings…");
+  send(GET);
+  send(WATCH);
+}
+
+function onPortsChanged() { // also called when a port is merely opened or closed, as here
+  const now = [...connected(midi.inputs), ...connected(midi.outputs)].map(p => p.id);
+  const ids = now.sort().join("\n");
+  if (ids === portIds) return;
+  portIds = ids;
+  for (const id of asked.keys()) if (!now.includes(id)) asked.delete(id);
+  for (const [id, f] of found) {
+    if (f.output.state !== "connected" || f.input.state !== "connected") {
+      found.delete(id);
+      asked.delete(id);
+    }
+  }
+  usePedal();
+  scan();
+}
+
 async function connect() {
+  if (midi) {
+    scanAgain();
+    return;
+  }
   if (!navigator.requestMIDIAccess) {
     setLink("This browser can't use MIDI. Open this page in Chrome.");
     return;
@@ -589,10 +819,9 @@ async function connect() {
     setLink("MIDI access was refused. Allow it from the icon left of the address, then press Connect.");
     return;
   }
-  $("connect").hidden = true;
-  midi.onstatechange = findPorts;
-  setLink("Pedal not found. Plug it in, or connect it in Audio MIDI Setup, under Bluetooth.");
-  findPorts();
+  midi.onstatechange = onPortsChanged;
+  onPortsChanged();
+  scan();
 }
 
 // The pedal reports for 3 s after each request, and only while this page is on screen.
@@ -601,14 +830,18 @@ setInterval(() => {
   send(WATCH);
   const now = performance.now();
   if (now - Math.max(lastStatus, watchedSince) > 3000) {
-    $("controls").disabled = true;
-    setLink(lastStatus ? "The pedal stopped answering" : "The pedal isn't answering. Check that it's on, connected, and has the latest firmware.");
-    send(GET);
+    found.delete(output.id); // it stopped answering, so look for it again
+    usePedal();
+    scanAgain();
   }
 }, 1000);
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
+  if (document.hidden || !midi) return;
+  if (!output) {
+    scanAgain();
+    return;
+  }
   watchedSince = performance.now();
   send(GET);
   send(WATCH);
@@ -621,6 +854,8 @@ $("freeze").onclick = () => send(FREEZE);
 $("defaults").onclick = () => {
   if (confirm("Reset all settings to their defaults? The calibration is kept.")) send(DEFAULTS);
 };
+$("open").onclick = () => send(OPEN);
+$("disconnect").onclick = disconnectAll;
 $("backup").onclick = saveBackup;
 $("restore").onclick = () => $("file").click();
 $("file").onchange = async () => {

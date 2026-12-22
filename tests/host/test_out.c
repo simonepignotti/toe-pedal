@@ -15,7 +15,7 @@ struct link {
 	int sent;
 };
 
-static struct link usb, ble;
+static struct link usb, ble, ble2;
 
 static int link_send(struct link *l, uint8_t value)
 {
@@ -41,16 +41,16 @@ int usb_midi_send_sysex(const uint8_t *data, size_t len)
 	(void)len;
 	return link_send(&usb, data[0]);
 }
-bool ble_midi_listening(void) { return ble.up; }
-int ble_midi_send_cc(uint8_t channel, uint8_t cc, uint8_t value)
+unsigned int ble_midi_listening(void) { return ble.up | ble2.up << 1; }
+int ble_midi_send_cc(int link, uint8_t channel, uint8_t cc, uint8_t value)
 {
 	CHECK(channel == 2 && cc == 11, "channel and controller");
-	return link_send(&ble, value);
+	return link_send(link ? &ble2 : &ble, value);
 }
-int ble_midi_send_sysex(const uint8_t *data, size_t len)
+int ble_midi_send_sysex(int link, const uint8_t *data, size_t len)
 {
 	(void)len;
-	return link_send(&ble, data[0]);
+	return link_send(link ? &ble2 : &ble, data[0]);
 }
 
 static bool poll(bool both)
@@ -63,6 +63,7 @@ static void start(bool usb_up, bool ble_up, bool both, uint8_t value)
 {
 	usb = (struct link){.up = usb_up};
 	ble = (struct link){.up = ble_up};
+	ble2 = (struct link){0};
 	poll(both);
 	midi_out_set_value(value);
 	CHECK(poll(both), "nothing waiting after a free poll");
@@ -102,6 +103,22 @@ static void test_both(void)
 	CHECK(poll(true) && usb.last == 31 && usb.sent == 2 && ble.sent == 2, "only the one that joined gets it again");
 }
 
+static void test_two_bluetooth(void)
+{
+	start(false, true, false, 70);
+	ble2.up = true;
+	CHECK(poll(false) && ble2.last == 70 && ble2.sent == 1 && ble.sent == 0, "the second gets the current value");
+	midi_out_set_value(71);
+	CHECK(poll(false) && ble.last == 71 && ble2.last == 71, "both follow");
+	ble.busy = true;
+	midi_out_set_value(72);
+	CHECK(!poll(false) && ble2.last == 72 && ble.last == 71, "a stalled one doesn't hold up the other");
+	usb.up = true;
+	CHECK(poll(false) && usb.last == 72, "USB takes over from both");
+	midi_out_set_value(73);
+	CHECK(poll(false) && ble.last == 71 && ble2.last == 72, "and they get nothing meanwhile");
+}
+
 static void test_switching_the_setting(void)
 {
 	start(true, true, false, 40);
@@ -138,23 +155,27 @@ static void test_random(void)
 
 	start(true, true, both, value);
 	for (int i = 0; i < 200000; i++) {
-		int ble_before = ble.sent;
+		int ble_before = ble.sent + ble2.sent;
 
-		switch (rand() % 12) {
+		switch (rand() % 14) {
 		case 0: usb.up = !usb.up; break;
 		case 1: ble.up = !ble.up; break;
 		case 2: both = !both; break;
 		case 3: usb.busy = rand() % 2; break;
 		case 4: ble.busy = rand() % 2; break;
+		case 12: ble2.up = !ble2.up; break;
+		case 13: ble2.busy = rand() % 2; break;
 		case 5: case 6: case 7: value = rand() % 128; midi_out_set_value(value); break;
 		}
 
 		bool done = poll(both);
-		bool ble_wanted = ble.up && (both || !usb.up);
+		bool ble_allowed = both || !usb.up;
+		bool ble_wanted = ble.up && ble_allowed, ble2_wanted = ble2.up && ble_allowed;
 
-		CHECK(ble_wanted || ble.sent == ble_before, "Bluetooth got a value it shouldn't");
+		CHECK(ble_allowed || ble.sent + ble2.sent == ble_before, "Bluetooth got a value it shouldn't");
 		CHECK(!usb.up || usb.last == value || (!done && usb.busy), "USB has the value or waits");
 		CHECK(!ble_wanted || ble.last == value || (!done && ble.busy), "Bluetooth has the value or waits");
+		CHECK(!ble2_wanted || ble2.last == value || (!done && ble2.busy), "so does the second");
 	}
 }
 
@@ -164,7 +185,10 @@ static void test_sysex(void)
 
 	start(true, true, true, 0);
 	CHECK(midi_out_sysex(MIDI_ROUTE_USB, &msg, 1) == 0 && usb.sent == 1 && ble.sent == 0, "answer over USB only");
-	CHECK(midi_out_sysex(MIDI_ROUTE_BLUETOOTH, &msg, 1) == 0 && ble.sent == 1, "answer over Bluetooth only");
+	CHECK(midi_out_sysex(MIDI_ROUTE_BLUETOOTH(0), &msg, 1) == 0 && ble.sent == 1, "answer over Bluetooth only");
+	ble2.up = true;
+	CHECK(midi_out_sysex(MIDI_ROUTE_BLUETOOTH(1), &msg, 1) == 0 && ble2.sent == 1 && ble.sent == 1,
+	      "answer to the second device only");
 	CHECK(midi_out_sysex(MIDI_ROUTE_NONE, &msg, 1) == -ENOTCONN, "nobody asked");
 }
 
@@ -174,6 +198,7 @@ int main(void)
 	test_before_first_value();
 	test_usb_only();
 	test_both();
+	test_two_bluetooth();
 	test_switching_the_setting();
 	test_busy();
 	test_random();

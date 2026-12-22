@@ -5,11 +5,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ble_midi.h"
 #include "midi_rx.h"
 #include "pedal_core.h"
 
 /* For MIDI from each connection. May be called from different threads. */
-extern const struct midi_rx_handlers remote_bluetooth_handlers;
+extern const struct midi_rx_handlers *const remote_bluetooth_handlers[BLE_MIDI_LINKS];
 extern const struct midi_rx_handlers remote_usb_handlers;
 
 /*

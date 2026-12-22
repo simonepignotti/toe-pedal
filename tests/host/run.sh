@@ -10,7 +10,7 @@ echo "core:"
 cc $cflags -o "$out" test_core.c $src/tilt.c $src/pedal_core.c -lm
 "$out"
 echo "remote:"
-cc $cflags -o "$out" test_remote.c $src/midi_rx.c $src/params.c $src/remote_proto.c $src/tilt.c $src/pedal_core.c -lm
+cc $cflags -o "$out" test_remote.c $src/midi_rx.c $src/params.c $src/remote_proto.c $src/host_table.c $src/tilt.c $src/pedal_core.c -lm
 "$out"
 echo "battery:"
 cc $cflags -o "$out" test_battery.c $src/battery_gauge.c -lm
@@ -21,4 +21,7 @@ cc $cflags -I$usb/src -isystem $usb/free-dap/usb -o "$out" test_usb.c $usb/src/m
 "$out"
 echo "out:"
 cc $cflags -o "$out" test_out.c $src/midi_out.c
+"$out"
+echo "hosts:"
+cc $cflags -o "$out" test_hosts.c $src/host_table.c
 "$out"

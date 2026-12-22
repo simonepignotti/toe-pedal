@@ -11,6 +11,10 @@
  *   04                 watch: send STATUS 20 times a second, and PARAM and BATTERY changes, for 3 s. Repeat to go on.
  *   05                 freeze or unfreeze
  *   06                 reset the settings, keeping the calibration
+ *   07                 disconnect all Bluetooth devices, keeping their pairing
+ *   08 slot tag(2)     disconnect one Bluetooth device
+ *   09 slot tag(2)     forget one Bluetooth device, disconnecting it too
+ *   0A                 let new Bluetooth devices find the pedal for two minutes
  *
  * Pedal to host:
  *   40 version         INFO: protocol version
@@ -20,6 +24,17 @@
  *      live, out: the value for the foot now, and the one sent; angle: 0.1 degrees from rest + 8192;
  *      travel: 0.1 degrees; swivel: the fastest since the last STATUS, deg/s
  *   43 state percent mv(2)   BATTERY: state is enum battery_state, 0 when there is no reading
+ *   44 slot flags tag(2)     DEVICE: a paired or connected Bluetooth device; DEVICE_* bits, 0 when the slot is
+ *                      empty. The tag goes back in requests, so they can't hit another device in that slot.
+ *   45 slot part bits chars(7)   NAME: the device's name in UTF-8, 7 bytes at a time, ending with a 0. Bit i of
+ *                      bits is the top bit of character i.
+ *   46 visibility            VISIBILITY: enum ble_visibility, who can connect over Bluetooth now
+ *
+ * The pedal also answers the standard Identity Request, F0 7E 7F 06 01 F7, which is how the settings page
+ * finds it among other MIDI devices, whatever the system calls its ports:
+ *   F0 7E 00 06 02 7D 54 50 01 00 version 00 00 connection F7
+ *      maker 7D, family "TP", model 1. The standard leaves the last four bytes to the maker: here the
+ *      protocol version, and REMOTE_OVER_BLUETOOTH or REMOTE_OVER_USB for the way this answer goes out.
  *
  * Every pedal message fits the smallest Bluetooth packet, so none needs splitting.
  */
@@ -31,10 +46,14 @@
 #include <stdint.h>
 
 #include "battery_gauge.h"
+#include "host_table.h"
 #include "params.h"
 
 #define REMOTE_PROTO_VERSION 1
 #define REMOTE_MSG_MAX 15 /* a 20-byte packet minus header, F0, F7 and two timestamps */
+
+#define REMOTE_OVER_BLUETOOTH 1
+#define REMOTE_OVER_USB 2
 
 enum remote_cmd_type {
 	REMOTE_GET = 0x01,
@@ -43,12 +62,18 @@ enum remote_cmd_type {
 	REMOTE_WATCH = 0x04,
 	REMOTE_FREEZE = 0x05,
 	REMOTE_DEFAULTS = 0x06,
+	REMOTE_DISCONNECT_ALL = 0x07,
+	REMOTE_DISCONNECT = 0x08,
+	REMOTE_FORGET = 0x09,
+	REMOTE_OPEN = 0x0a,
 };
 
 struct remote_cmd {
 	enum remote_cmd_type type;
 	enum pedal_param param; /* for REMOTE_SET, always a valid one */
 	uint16_t value;
+	uint8_t slot; /* for REMOTE_DISCONNECT and REMOTE_FORGET, always a valid one, with tag */
+	uint16_t tag;
 };
 
 enum {
@@ -79,9 +104,25 @@ struct remote_status {
 bool remote_decode(const uint8_t *data, size_t len, struct remote_cmd *out);
 
 /* These write a message without F0 and F7 to buf, which holds REMOTE_MSG_MAX bytes, and return its length. */
+/* The standard question "who are you?", to every device or to device 0. */
+bool remote_is_identity_request(const uint8_t *data, size_t len);
+size_t remote_encode_identity(uint8_t *buf, uint8_t connection);
 size_t remote_encode_info(uint8_t *buf);
 size_t remote_encode_param(uint8_t *buf, const struct pedal_cfg *cfg, enum pedal_param id);
 size_t remote_encode_status(uint8_t *buf, const struct remote_status *st);
 size_t remote_encode_battery(uint8_t *buf, const struct battery_gauge *g);
+
+enum {
+	DEVICE_PAIRED = 1 << 0,
+	DEVICE_CONNECTED = 1 << 1,
+	DEVICE_ASKING = 1 << 2, /* the one this message goes to */
+};
+
+#define REMOTE_NAME_PART 7
+/* How many NAME messages a name takes, with its final 0. */
+int remote_name_parts(const struct host *h);
+size_t remote_encode_device(uint8_t *buf, int slot, const struct host *h, bool asking);
+size_t remote_encode_name(uint8_t *buf, int slot, const struct host *h, int part);
+size_t remote_encode_visibility(uint8_t *buf, uint8_t visibility);
 
 #endif

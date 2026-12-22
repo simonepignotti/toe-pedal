@@ -19,6 +19,7 @@
 
 #include "app.h"
 #include "battery.h"
+#include "ble_hosts.h"
 #include "ble_midi.h"
 #include "midi_out.h"
 #include "imu.h"
@@ -131,8 +132,8 @@ static void button_poll(uint32_t now)
 		forgot = false;
 	} else if (pressed && !forgot && now - pressed_at >= BUTTON_FORGET_MS) {
 		forgot = true;
-		ble_midi_forget_hosts();
-		printk("Forgot all paired hosts. Connect again from Audio MIDI Setup.\n");
+		ble_hosts_forget_all();
+		printk("Forgot all paired devices.\n");
 		flash(now, false, false, true);
 	} else if (!pressed && was_pressed && !forgot) {
 		uint32_t held = now - pressed_at;
@@ -285,7 +286,7 @@ int main(void)
 {
 	leds_init();
 	usb_midi_init(&remote_usb_handlers);
-	if (ble_midi_init(&remote_bluetooth_handlers)) {
+	if (ble_midi_init(remote_bluetooth_handlers)) {
 		return 0;
 	}
 	battery_start();
