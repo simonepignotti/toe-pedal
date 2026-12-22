@@ -32,7 +32,8 @@ The SAMD11 pads come from a [Seeed forum post](https://forum.seeedstudio.com/t/h
 with photos and a diagram for the nRF54LM20A. Seeed's wiki pin map lists one SWDIO/SWCLK pair for both chips, so
 confirm which chip answers (step 4) before writing anything.
 
-**For the SAMD11, connect to the back pads**, not to the expansion board's SWD header.
+**For the SAMD11, connect to the back pads.** A XIAO plugged normally into the expansion board doesn't connect them to its
+SWD header. To avoid soldering, see [Using the expansion board as a clip](expansion-board-as-clip.md).
 
 **For the nRF54**, the expansion board's SWD header might work. Seeed says it doesn't suit the XIAO nRF54L15 because
 the SWD pins are different, and doesn't mention the nRF54LM20A. With everything unpowered and the XIAO seated, test for
